@@ -1,6 +1,8 @@
 mod codec;
 mod selected_file;
 mod source;
+#[cfg(not(target_os="android"))]
+pub use source::close_sources;
 mod storage;
 use serde_json::{json, Value};
 use tauri::{plugin::{Builder,TauriPlugin},AppHandle,Manager,Runtime,Webview};

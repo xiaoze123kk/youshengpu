@@ -6,7 +6,7 @@ const browser=await chromium.launch({headless:true,args:['--mute-audio']});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 const errors=[];page.on('pageerror',error=>errors.push(error.message));
 try{
- await page.goto(`${process.env.READER_SPIKE_BASE_URL||'http://127.0.0.1:5173'}/reader-spike.html`);
+ await page.goto(`${process.env.READER_SPIKE_BASE_URL||'http://127.0.0.1:5173'}/reader-spike.html?sample=gp&width=300&height=180`);
  await page.locator('#spike-layout[data-ready="true"]').waitFor({timeout:process.argv.includes('--red')?5000:30000});
  const initial=await page.evaluate(()=>window.readerSpike);
  assert(initial.pageCount>=2);assert.equal(initial.apiInstances,1);assert(initial.fragmentCount>0);assert(initial.xCount>0);assert(initial.numberCount>0);assert(initial.midiUnchanged);

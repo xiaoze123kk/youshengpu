@@ -18,6 +18,15 @@ struct Session { operation_id: String, target_id: String, window_label: String, 
 #[derive(Default)]
 pub struct SourceState(Mutex<Option<Session>>,AtomicU64,Mutex<()>);
 fn take_if_current(active:&mut Option<Session>, operation:&str)->Option<Session>{if active.as_ref().is_some_and(|s|s.operation_id==operation){active.take()}else{None}}
+fn invalidate_source(state:&SourceState)->Option<Session> {state.1.fetch_add(1,Ordering::SeqCst);state.0.lock().ok()?.take()}
+#[cfg(not(target_os="android"))]
+pub fn close_sources<R:Runtime>(app:&AppHandle<R>) {
+    if let Some(state)=app.try_state::<SourceState>() {
+        if let Some(session)=invalidate_source(&state) {
+            if let Some(window)=app.get_webview_window(&session.window_label) {let _=window.close();}
+        }
+    }
+}
 
 fn navigation_allowed(url:&tauri::Url)->bool {
     if url.scheme()!="https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() {return false;}
@@ -176,6 +185,10 @@ pub async fn cancel<R:Runtime>(app:AppHandle<R>,operation_id:String)->Result<boo
 mod tests {
     use super::*;
     fn session()->Session {Session {operation_id:"test_1".into(),target_id:"6PMV0bzp".into(),window_label:"source-test".into(),capture:None}}
+    #[test] fn main_shutdown_invalidates_inflight_open_and_takes_only_owned_source() {
+        let state=SourceState::default();*state.0.lock().unwrap()=Some(session());let original=state.1.load(Ordering::SeqCst);
+        assert_eq!(invalidate_source(&state).unwrap().window_label,"source-test");assert!(state.1.load(Ordering::SeqCst)>original);assert!(state.0.lock().unwrap().is_none());assert!(invalidate_source(&state).is_none());
+    }
     #[test] fn allows_verified_wechat_qr_flow_but_not_arbitrary_external_navigation() {
         let qr=tauri::Url::parse("https://open.weixin.qq.com/connect/qrconnect?appid=public_app_id&redirect_uri=https%3A%2F%2Fyopu.co%2Fcb%2Fwx&response_type=code&scope=snsapi_login&state=test_nonce").unwrap();
         assert!(navigation_allowed(&qr));
@@ -206,3 +219,9 @@ mod tests {
         assert!(validate_ready(&Value::Null,&s).unwrap().is_none());
     }
 }
+
+
+
+
+
+

@@ -14,7 +14,7 @@
     "test:unit": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:yopu": "node --experimental-transform-types scripts/verify-yopu-library.mjs",
-    "test:e2e": "playwright test",
+    "test:e2e": "node scripts/prepare-local-library.mjs --private && playwright test",
     "test:reader": "node scripts/check-reader-spike.mjs && node scripts/check-reader-repeats.mjs",
     "test:integration": "npm run typecheck && npm run test:reader",
     "test:windows:import": "node scripts/check-windows-import.mjs",
@@ -22,9 +22,14 @@
     "tauri": "tauri",
     "dev:windows": "node scripts/tauri.mjs dev",
     "dev:android": "node scripts/tauri.mjs android dev",
-    "package:windows": "node scripts/tauri.mjs build --bundles nsis",
+    "package:windows": "node scripts/tauri.mjs build --no-bundle && node scripts/package-windows.mjs",
     "package:android": "node scripts/tauri.mjs android build --apk",
-    "doctor": "node scripts/doctor.mjs"
+    "doctor": "node scripts/doctor.mjs",
+    "build:private-verification": "node scripts/prepare-assets.mjs && node scripts/prepare-local-library.mjs --private && vite build",
+    "test:windows:follow": "node scripts/check-windows-follow.mjs --run",
+    "test:windows:reader": "node scripts/check-reader-b2-native.mjs && node scripts/check-reader-b2-native-sustain.mjs",
+    "test:windows:integration": "npm run typecheck && npm run test:windows:reader && npm run test:windows:follow && node scripts/check-windows-long-score.mjs",
+    "test:windows:installed": "node scripts/verify-installed-windows.mjs"
   },
   "dependencies": {
     "@coderline/alphatab": "1.9.0",

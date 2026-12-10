@@ -13,6 +13,7 @@ export default defineConfig({
         verification: fileURLToPath(new URL('./verification.html', import.meta.url)),
         readerSpike: fileURLToPath(new URL('./reader-spike.html', import.meta.url)),
         practice: fileURLToPath(new URL('./practice.html', import.meta.url)),
+        prototype: fileURLToPath(new URL('./prototype.html', import.meta.url)),
       },
     },
   },
