@@ -1,0 +1,516 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PermissionFile",
+  "description": "Permission file that can define a default permission, a set of permissions or a list of inlined permissions.",
+  "type": "object",
+  "properties": {
+    "default": {
+      "description": "The default permission set for the plugin",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/DefaultPermission"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "set": {
+      "description": "A list of permissions sets defined",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/PermissionSet"
+      }
+    },
+    "permission": {
+      "description": "A list of inlined permissions",
+      "default": [],
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Permission"
+      }
+    }
+  },
+  "definitions": {
+    "DefaultPermission": {
+      "description": "The default permission set of the plugin.\n\nWorks similarly to a permission with the \"default\" identifier.",
+      "type": "object",
+      "required": [
+        "permissions"
+      ],
+      "properties": {
+        "version": {
+          "description": "The version of the permission.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 1.0
+        },
+        "description": {
+          "description": "Human-readable description of what the permission does. Tauri convention is to use `<h4>` headings in markdown content for Tauri documentation generation purposes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "All permissions this set contains.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PermissionSet": {
+      "description": "A set of direct permissions grouped together under a new name.",
+      "type": "object",
+      "required": [
+        "description",
+        "identifier",
+        "permissions"
+      ],
+      "properties": {
+        "identifier": {
+          "description": "A unique identifier for the permission.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Human-readable description of what the permission does.",
+          "type": "string"
+        },
+        "permissions": {
+          "description": "All permissions this set contains.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PermissionKind"
+          }
+        }
+      }
+    },
+    "Permission": {
+      "description": "Descriptions of explicit privileges of commands.\n\nIt can enable commands to be accessible in the frontend of the application.\n\nIf the scope is defined it can be used to fine grain control the access of individual or multiple commands.",
+      "type": "object",
+      "required": [
+        "identifier"
+      ],
+      "properties": {
+        "version": {
+          "description": "The version of the permission.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 1.0
+        },
+        "identifier": {
+          "description": "A unique identifier for the permission.",
+          "type": "string"
+        },
+        "description": {
+          "description": "Human-readable description of what the permission does. Tauri internal convention is to use `<h4>` headings in markdown content for Tauri documentation generation purposes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commands": {
+          "description": "Allowed or denied commands when using this permission.",
+          "default": {
+            "allow": [],
+            "deny": []
+          },
+          "allOf": [
+            {
+              "$ref": "#/definitions/Commands"
+            }
+          ]
+        },
+        "scope": {
+          "description": "Allowed or denied scoped when using this permission.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Scopes"
+            }
+          ]
+        },
+        "platforms": {
+          "description": "Target platforms this permission applies. By default all platforms are affected by this permission.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/Target"
+          }
+        }
+      }
+    },
+    "Commands": {
+      "description": "Allowed and denied commands inside a permission.\n\nIf two commands clash inside of `allow` and `deny`, it should be denied by default.",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Allowed command.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "description": "Denied command, which takes priority.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Scopes": {
+      "description": "An argument for fine grained behavior control of Tauri commands.\n\nIt can be of any serde serializable type and is used to allow or prevent certain actions inside a Tauri command. The configured scope is passed to the command and will be enforced by the command implementation.\n\n## Example\n\n```json { \"allow\": [{ \"path\": \"$HOME/**\" }], \"deny\": [{ \"path\": \"$HOME/secret.txt\" }] } ```",
+      "type": "object",
+      "properties": {
+        "allow": {
+          "description": "Data that defines what is allowed by the scope.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/Value"
+          }
+        },
+        "deny": {
+          "description": "Data that defines what is denied by the scope. This should be prioritized by validation logic.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/Value"
+          }
+        }
+      }
+    },
+    "Value": {
+      "description": "All supported ACL values.",
+      "anyOf": [
+        {
+          "description": "Represents a null JSON value.",
+          "type": "null"
+        },
+        {
+          "description": "Represents a [`bool`].",
+          "type": "boolean"
+        },
+        {
+          "description": "Represents a valid ACL [`Number`].",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Number"
+            }
+          ]
+        },
+        {
+          "description": "Represents a [`String`].",
+          "type": "string"
+        },
+        {
+          "description": "Represents a list of other [`Value`]s.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Value"
+          }
+        },
+        {
+          "description": "Represents a map of [`String`] keys to [`Value`]s.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Value"
+          }
+        }
+      ]
+    },
+    "Number": {
+      "description": "A valid ACL number.",
+      "anyOf": [
+        {
+          "description": "Represents an [`i64`].",
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "description": "Represents a [`f64`].",
+          "type": "number",
+          "format": "double"
+        }
+      ]
+    },
+    "Target": {
+      "description": "Platform target.",
+      "oneOf": [
+        {
+          "description": "MacOS.",
+          "type": "string",
+          "enum": [
+            "macOS"
+          ]
+        },
+        {
+          "description": "Windows.",
+          "type": "string",
+          "enum": [
+            "windows"
+          ]
+        },
+        {
+          "description": "Linux.",
+          "type": "string",
+          "enum": [
+            "linux"
+          ]
+        },
+        {
+          "description": "Android.",
+          "type": "string",
+          "enum": [
+            "android"
+          ]
+        },
+        {
+          "description": "iOS.",
+          "type": "string",
+          "enum": [
+            "iOS"
+          ]
+        }
+      ]
+    },
+    "PermissionKind": {
+      "type": "string",
+      "oneOf": [
+        {
+          "description": "Enables the acquire_audio_focus command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-acquire-audio-focus",
+          "markdownDescription": "Enables the acquire_audio_focus command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the acquire_audio_focus command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-acquire-audio-focus",
+          "markdownDescription": "Denies the acquire_audio_focus command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cancel_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cancel-source",
+          "markdownDescription": "Enables the cancel_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-source",
+          "markdownDescription": "Denies the cancel_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clear_lifecycle_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clear-lifecycle-listener",
+          "markdownDescription": "Enables the clear_lifecycle_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_lifecycle_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clear-lifecycle-listener",
+          "markdownDescription": "Denies the clear_lifecycle_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the decode_source_response command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-decode-source-response",
+          "markdownDescription": "Enables the decode_source_response command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the decode_source_response command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-decode-source-response",
+          "markdownDescription": "Denies the decode_source_response command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-source",
+          "markdownDescription": "Enables the open_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-source",
+          "markdownDescription": "Denies the open_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the poll_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-poll-source",
+          "markdownDescription": "Enables the poll_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the poll_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-poll-source",
+          "markdownDescription": "Denies the poll_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the read_source_chunk command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-read-source-chunk",
+          "markdownDescription": "Enables the read_source_chunk command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the read_source_chunk command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-read-source-chunk",
+          "markdownDescription": "Denies the read_source_chunk command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the release_audio_focus command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-release-audio-focus",
+          "markdownDescription": "Enables the release_audio_focus command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the release_audio_focus command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-release-audio-focus",
+          "markdownDescription": "Denies the release_audio_focus command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the release_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-release-source",
+          "markdownDescription": "Enables the release_source command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the release_source command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-release-source",
+          "markdownDescription": "Denies the release_source command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the selected_file_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-selected-file-info",
+          "markdownDescription": "Enables the selected_file_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the selected_file_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-selected-file-info",
+          "markdownDescription": "Denies the selected_file_info command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_lifecycle_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-lifecycle-listener",
+          "markdownDescription": "Enables the set_lifecycle_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_lifecycle_listener command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-lifecycle-listener",
+          "markdownDescription": "Denies the set_lifecycle_listener command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_commit_directory command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-commit-directory",
+          "markdownDescription": "Enables the storage_commit_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_commit_directory command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-commit-directory",
+          "markdownDescription": "Denies the storage_commit_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_create_directory command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-create-directory",
+          "markdownDescription": "Enables the storage_create_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_create_directory command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-create-directory",
+          "markdownDescription": "Denies the storage_create_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_list_directories command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-list-directories",
+          "markdownDescription": "Enables the storage_list_directories command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_list_directories command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-list-directories",
+          "markdownDescription": "Denies the storage_list_directories command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_read_bytes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-read-bytes",
+          "markdownDescription": "Enables the storage_read_bytes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_read_bytes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-read-bytes",
+          "markdownDescription": "Denies the storage_read_bytes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_remove_directory command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-remove-directory",
+          "markdownDescription": "Enables the storage_remove_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_remove_directory command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-remove-directory",
+          "markdownDescription": "Denies the storage_remove_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_write_bytes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-write-bytes",
+          "markdownDescription": "Enables the storage_write_bytes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_write_bytes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-write-bytes",
+          "markdownDescription": "Denies the storage_write_bytes command without any pre-configured scope."
+        },
+        {
+          "description": "Reader-owned native source capture and practice audio lifecycle. Remote source pages receive no capability.\n#### This default permission set includes:\n\n- `allow-open-source`\n- `allow-poll-source`\n- `allow-read-source-chunk`\n- `allow-release-source`\n- `allow-cancel-source`\n- `allow-decode-source-response`\n- `allow-acquire-audio-focus`\n- `allow-release-audio-focus`\n- `allow-set-lifecycle-listener`\n- `allow-clear-lifecycle-listener`\n- `allow-selected-file-info`",
+          "type": "string",
+          "const": "default",
+          "markdownDescription": "Reader-owned native source capture and practice audio lifecycle. Remote source pages receive no capability.\n#### This default permission set includes:\n\n- `allow-open-source`\n- `allow-poll-source`\n- `allow-read-source-chunk`\n- `allow-release-source`\n- `allow-cancel-source`\n- `allow-decode-source-response`\n- `allow-acquire-audio-focus`\n- `allow-release-audio-focus`\n- `allow-set-lifecycle-listener`\n- `allow-clear-lifecycle-listener`\n- `allow-selected-file-info`"
+        },
+        {
+          "description": "Main reader access to validated app-private staging and score records.\n#### This permission set includes:\n\n- `allow-storage-list-directories`\n- `allow-storage-read-bytes`\n- `allow-storage-write-bytes`\n- `allow-storage-create-directory`\n- `allow-storage-commit-directory`\n- `allow-storage-remove-directory`",
+          "type": "string",
+          "const": "storage",
+          "markdownDescription": "Main reader access to validated app-private staging and score records.\n#### This permission set includes:\n\n- `allow-storage-list-directories`\n- `allow-storage-read-bytes`\n- `allow-storage-write-bytes`\n- `allow-storage-create-directory`\n- `allow-storage-commit-directory`\n- `allow-storage-remove-directory`"
+        }
+      ]
+    }
+  }
+}
