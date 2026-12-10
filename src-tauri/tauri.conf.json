@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "有声谱",
+  "version": "0.1.0",
+  "identifier": "com.youshengpu.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run typecheck && npm run build",
+    "devUrl": "http://127.0.0.1:5173",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "有声谱 · 工程验证", "url": "verification.html", "width": 1280, "height": 900, "minWidth": 360, "minHeight": 400, "useHttpsScheme": true }],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: https://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:"
+    }
+  },
+  "bundle": { "active": true, "targets": ["nsis"], "android": {"minSdkVersion":29}, "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico", "icons/icon.icns"] }
+}

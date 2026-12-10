@@ -1,0 +1,51 @@
+{
+  "name": "youshengpu-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/prepare-assets.mjs && node scripts/prepare-local-library.mjs",
+    "prebuild": "node scripts/prepare-assets.mjs && node scripts/prepare-local-library.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "npm run test:legacy && npm run test:unit",
+    "test:legacy": "node --test --experimental-test-coverage tests/*.test.js",
+    "test:unit": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:yopu": "node --experimental-transform-types scripts/verify-yopu-library.mjs",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri",
+    "dev:windows": "node scripts/tauri.mjs dev",
+    "dev:android": "node scripts/tauri.mjs android dev",
+    "package:windows": "node scripts/tauri.mjs build --bundles nsis",
+    "package:android": "node scripts/tauri.mjs android build --apk",
+    "doctor": "node scripts/doctor.mjs"
+  },
+  "dependencies": {
+    "@coderline/alphatab": "1.9.0",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-fs": "2.8.0",
+    "@tauri-apps/plugin-http": "2.10.0",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@coderline/alphatab-vite": "1.9.0",
+    "@playwright/test": "1.65.2",
+    "@tauri-apps/cli": "2.13.0",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "jsdom": "31.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

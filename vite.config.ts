@@ -1,0 +1,17 @@
+import { defineConfig } from 'vite';
+import { alphaTab } from '@coderline/alphatab-vite';
+import { fileURLToPath, URL } from 'node:url';
+
+export default defineConfig({
+  plugins: [alphaTab()],
+  clearScreen: false,
+  server: { host: '127.0.0.1', port: 5173, strictPort: true,watch:{ignored:['**/artifacts/**','**/.cache/**','**/src-tauri/target/**','**/src-tauri/gen/**']} },
+  build: {
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./index.html', import.meta.url)),
+        verification: fileURLToPath(new URL('./verification.html', import.meta.url)),
+      },
+    },
+  },
+});
