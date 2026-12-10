@@ -1,0 +1,3 @@
+[default]
+description = "Reader-owned native source capture and practice audio lifecycle. Remote source pages receive no capability."
+permissions = ["allow-open-source", "allow-poll-source", "allow-read-source-chunk", "allow-release-source", "allow-cancel-source", "allow-decode-source-response", "allow-acquire-audio-focus", "allow-release-audio-focus", "allow-set-lifecycle-listener", "allow-clear-lifecycle-listener", "allow-selected-file-info"]

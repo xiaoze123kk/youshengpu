@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core';
+import { isTauri,invoke } from '@tauri-apps/api/core';
 
 export interface PickedScore { name:string; bytes:Uint8Array; }
 const extensions=['gp3','gp4','gp5','gpx','gp','json'];
@@ -10,9 +10,17 @@ export async function pickScore():Promise<PickedScore|null> {
     const {readFile}=await import('@tauri-apps/plugin-fs');
     const path=await open({multiple:false,directory:false,filters:[{name:'Guitar Pro / 有谱么数据包',extensions}]});
     if(!path)return null;
+    let name:string;
+    if(path.startsWith('content://')) {
+      const metadata=await invoke<{displayName:unknown;size:unknown}>('plugin:practice-native|selected_file_info',{uri:path});
+      if(!metadata||typeof metadata.displayName!=='string'||!metadata.displayName.trim())throw new Error('无法读取所选文件名，请重新选择文件');
+      if(metadata.size!==null&&(typeof metadata.size!=='number'||!Number.isSafeInteger(metadata.size)||metadata.size<0))throw new Error('所选文件大小信息无效');
+      if(typeof metadata.size==='number'&&metadata.size>maxSize)throw new Error('验证阶段文件上限为 20 MB');
+      name=metadata.displayName;
+    } else name=path.split(/[\\/]/).pop()!;
     const bytes=await readFile(path);
     if(bytes.length>maxSize)throw new Error('验证阶段文件上限为 20 MB');
-    return {name:path.split(/[\\/]/).pop()!,bytes};
+    return {name,bytes};
   }
   return new Promise((resolve,reject)=>{
     const input=document.createElement('input');

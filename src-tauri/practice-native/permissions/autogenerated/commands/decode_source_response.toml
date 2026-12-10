@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-decode-source-response"
+description = "Enables the decode_source_response command without any pre-configured scope."
+commands.allow = ["decode_source_response"]
+
+[[permission]]
+identifier = "deny-decode-source-response"
+description = "Denies the decode_source_response command without any pre-configured scope."
+commands.deny = ["decode_source_response"]

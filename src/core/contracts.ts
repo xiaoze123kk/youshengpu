@@ -1,0 +1,87 @@
+/** Framework-independent contracts shared by the source, reader and platform adapters. */
+export type ScoreFormat = 'guitar-pro' | 'yopu';
+export interface ScoreSource {
+  kind: 'local' | 'yopu';
+  originalName: string;
+  sourceId?: string;
+  sourceUrl?: string;
+}
+export interface ScoreCapabilities {canRender: boolean; canPlay: boolean;}
+export interface ScoreDocument {
+  schemaVersion: 1;
+  id: string;
+  title: string;
+  format: ScoreFormat;
+  originalName: string;
+  originalRef: string;
+  sha256: string;
+  parserVersion: string;
+  importedAt: string;
+  source: ScoreSource;
+  capabilities: ScoreCapabilities;
+}
+export type ImportPhase = 'reading' | 'validating' | 'saving' | 'rendering' | 'preparingAudio' | 'ready' | 'cancelled' | 'failed';
+export interface ImportState {operationId: number; phase: ImportPhase; error?: string; document?: ScoreDocument;}
+export interface MusicPosition {
+  sessionId: string;
+  playbackTick: number;
+  milliseconds: number;
+  duration: number;
+  trackIndex: number;
+  staffIndex: number;
+  barIndex: number;
+  voiceIndex: number;
+  beatIndex: number;
+  occurrenceIndex: number;
+}
+export interface LayoutRect {x: number; y: number; width: number; height: number;}
+export interface SystemGeometry {index: number; top: number; bottom: number; barIndices: number[];}
+export interface BeatGeometry {
+  id: string;
+  barIndex: number;
+  voiceIndex: number;
+  beatIndex: number;
+  bounds: LayoutRect;
+}
+export interface RenderFragment {id: string; bounds: LayoutRect; svg: string;}
+export interface LayoutSnapshot {
+  sessionId: string;
+  revision: number;
+  width: number;
+  height: number;
+  systems: SystemGeometry[];
+  beats: BeatGeometry[];
+  fragments: RenderFragment[];
+}
+export interface ReaderPage {index: number; top: number; bottom: number; systemIndices: number[]; barIndices: number[];}
+export interface PageMap {sessionId: string; revision: number; pages: ReaderPage[];}
+export type FollowMode = 'following' | 'freeReading';
+export interface LifecycleEvent {kind: 'background' | 'foreground' | 'audioInterrupted' | 'focusGained';}
+export interface LifecycleGateway {
+  subscribe(listener: (event: LifecycleEvent) => void): () => void;
+  acquireAudioFocus(): Promise<boolean>;
+  releaseAudioFocus(): Promise<void>;
+  dispose(): void;
+}
+
+/** Selected files may use opaque Android content URIs; only the platform reads them. */
+export interface SelectedFile {ref: string; displayName: string; size: number | null;}
+export interface FileGateway {
+  selectScore(): Promise<SelectedFile | null>;
+  readBytes(file: SelectedFile, signal: AbortSignal): Promise<Uint8Array>;
+}
+export interface SourceRequest {operationId: string; sourceId: string; url: string;}
+export interface SourceResponse {sourceId: string; metadata: Record<string, unknown>; score: Uint8Array;}
+export interface SourceGateway {
+  importScore(request: SourceRequest, signal: AbortSignal): Promise<SourceResponse>;
+  cancel(operationId: string): Promise<void>;
+}
+/** Paths are relative to app-private storage. Commit must preserve any existing record. */
+export interface AtomicStorageGateway {
+  listDirectories(path: string): Promise<string[]>;
+  readBytes(path: string): Promise<Uint8Array>;
+  writeBytes(path: string, bytes: Uint8Array): Promise<void>;
+  createDirectory(path: string): Promise<void>;
+  commitDirectory(stagingPath: string, finalPath: string): Promise<void>;
+  removeDirectory(path: string): Promise<void>;
+}

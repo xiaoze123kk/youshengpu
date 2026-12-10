@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-clear-lifecycle-listener"
+description = "Enables the clear_lifecycle_listener command without any pre-configured scope."
+commands.allow = ["clear_lifecycle_listener"]
+
+[[permission]]
+identifier = "deny-clear-lifecycle-listener"
+description = "Denies the clear_lifecycle_listener command without any pre-configured scope."
+commands.deny = ["clear_lifecycle_listener"]

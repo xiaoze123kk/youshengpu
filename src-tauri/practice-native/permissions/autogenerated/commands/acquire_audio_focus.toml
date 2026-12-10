@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-acquire-audio-focus"
+description = "Enables the acquire_audio_focus command without any pre-configured scope."
+commands.allow = ["acquire_audio_focus"]
+
+[[permission]]
+identifier = "deny-acquire-audio-focus"
+description = "Denies the acquire_audio_focus command without any pre-configured scope."
+commands.deny = ["acquire_audio_focus"]

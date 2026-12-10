@@ -11,6 +11,7 @@ export default defineConfig({
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
         verification: fileURLToPath(new URL('./verification.html', import.meta.url)),
+        readerSpike: fileURLToPath(new URL('./reader-spike.html', import.meta.url)),
       },
     },
   },

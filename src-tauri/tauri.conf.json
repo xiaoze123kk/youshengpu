@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "有声谱 · 工程验证", "url": "verification.html", "width": 1280, "height": 900, "minWidth": 360, "minHeight": 400, "useHttpsScheme": true }],
+    "windows": [{ "label": "main", "focus": false, "title": "有声谱 · 工程验证", "url": "verification.html", "width": 1280, "height": 900, "minWidth": 360, "minHeight": 400, "useHttpsScheme": true }],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: https://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:"
     }
