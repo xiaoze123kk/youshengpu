@@ -1,0 +1,4 @@
+[[set]]
+identifier = "storage"
+description = "Main reader access to validated app-private staging and score records."
+permissions = ["allow-storage-list-directories", "allow-storage-read-bytes", "allow-storage-write-bytes", "allow-storage-create-directory", "allow-storage-commit-directory", "allow-storage-remove-directory"]

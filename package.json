@@ -17,6 +17,7 @@
     "test:e2e": "playwright test",
     "test:reader": "node scripts/check-reader-spike.mjs && node scripts/check-reader-repeats.mjs",
     "test:integration": "npm run typecheck && npm run test:reader",
+    "test:windows:import": "node scripts/check-windows-import.mjs",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "dev:windows": "node scripts/tauri.mjs dev",

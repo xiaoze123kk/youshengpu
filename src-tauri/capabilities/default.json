@@ -1,6 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "fs:allow-read-file", "practice-native:default"]
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "fs:allow-read-file",
+    "practice-native:default",
+    "practice-native:storage"
+  ]
 }

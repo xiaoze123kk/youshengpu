@@ -1,6 +1,7 @@
 mod codec;
 mod selected_file;
 mod source;
+mod storage;
 use serde_json::{json, Value};
 use tauri::{plugin::{Builder,TauriPlugin},AppHandle,Manager,Runtime,Webview};
 
@@ -59,11 +60,33 @@ fn selected_file_info<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,uri:String)
     #[cfg(target_os="android")] {mobile_call(&app,"selectedFileInfo",json!({"uri":uri}))}
     #[cfg(not(target_os="android"))] {let _=app;Err("android-file-info-only".into())}
 }
+struct StorageLock(std::sync::Mutex<()>);
+async fn storage_task<R:Runtime,T:Send+'static>(app:AppHandle<R>,operation:impl FnOnce(storage::PrivateStorage)->Result<T,String>+Send+'static)->Result<T,String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state=app.state::<StorageLock>();let _guard=state.0.lock().map_err(|_|"private-storage-lock")?;
+        let default=app.path().app_data_dir().map_err(|_|"private-storage-root-unavailable")?;
+        let root=storage::storage_root(default,std::env::var_os("YOUSHENGPU_DATA_DIR").map(std::path::PathBuf::from))?;
+        operation(storage::PrivateStorage::new(root)?)
+    }).await.map_err(|_|"private-storage-task-failed")?
+}
+#[tauri::command]
+async fn storage_list_directories<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,path:String)->Result<Vec<String>,String> {ensure_main(&webview)?;storage_task(app,move |store|store.list_directories(&path)).await}
+#[tauri::command]
+async fn storage_read_bytes<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,path:String)->Result<tauri::ipc::Response,String> {ensure_main(&webview)?;storage_task(app,move |store|store.read_bytes(&path)).await.map(tauri::ipc::Response::new)}
+#[tauri::command]
+async fn storage_write_bytes<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,path:String,bytes:Vec<u8>)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.write_bytes(&path,&bytes)).await}
+#[tauri::command]
+async fn storage_create_directory<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,path:String)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.create_directory(&path)).await}
+#[tauri::command]
+async fn storage_commit_directory<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,staging_path:String,final_path:String)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.commit_directory(&staging_path,&final_path)).await}
+#[tauri::command]
+async fn storage_remove_directory<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,path:String)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.remove_directory(&path)).await}
 pub fn init<R:Runtime>()->TauriPlugin<R> {
     Builder::new("practice-native")
-        .invoke_handler(tauri::generate_handler![open_source,poll_source,read_source_chunk,release_source,cancel_source,decode_source_response,acquire_audio_focus,release_audio_focus,set_lifecycle_listener,clear_lifecycle_listener,selected_file_info])
+        .invoke_handler(tauri::generate_handler![open_source,poll_source,read_source_chunk,release_source,cancel_source,decode_source_response,acquire_audio_focus,release_audio_focus,set_lifecycle_listener,clear_lifecycle_listener,selected_file_info,storage_list_directories,storage_read_bytes,storage_write_bytes,storage_create_directory,storage_commit_directory,storage_remove_directory])
         .setup(|app,_api| {
             app.manage(source::SourceState::default());
+            app.manage(StorageLock(std::sync::Mutex::new(())));
             #[cfg(target_os="android")] {let handle=_api.register_android_plugin("com.youshengpu.nativepractice","PracticeNativePlugin")?;app.manage(Mobile(handle));}
             Ok(())
         }).build()
