@@ -3,6 +3,7 @@ import type {LayoutSnapshot,MusicPosition} from '../../core/contracts';
 import type {PreparedScore} from './prepare-score';
 import {LayoutOutput} from './layout-output';
 import {annotateLayout} from './layout-notation';
+import {locatePerformance} from './performance-order';
 import type {ReaderLayoutRequest} from '../../reader/layout-scheduler';
 
 export interface EngineState {sessionId:string|null;ready:boolean;playing:boolean;position:MusicPosition|null;speed:number;}
@@ -23,11 +24,11 @@ export class PracticeEngine {
  private publish(patch:Partial<EngineState>){this.state={...this.state,...patch};this.changed(this.state);}
  private position(current:Active):MusicPosition {
   const {api,sessionId,prepared}=current,tick=api.tickPosition,order=api.tickCache?.masterBars??[];
-  const index=order.findIndex(entry=>tick>=entry.start&&tick<entry.end),entry=order[index]??order.at(-1);
+  const performed=locatePerformance(order,tick);
   const beat=api.tickCache?.findBeat(new Set([prepared.selectedTrack]),tick)?.beat;
   return {sessionId,playbackTick:tick,milliseconds:api.timePosition,duration:current.duration,trackIndex:prepared.selectedTrack,
-   staffIndex:beat?.voice.bar.staff.index??0,barIndex:entry?.masterBar.index??0,voiceIndex:beat?.voice.index??0,beatIndex:beat?.index??0,
-   occurrenceIndex:entry?order.slice(0,Math.max(0,index)).filter(previous=>previous.masterBar.index===entry.masterBar.index).length:0};
+   staffIndex:beat?.voice.bar.staff.index??0,barIndex:performed.barIndex,voiceIndex:beat?.voice.index??0,beatIndex:beat?.index??0,
+   occurrenceIndex:performed.occurrenceIndex};
  }
  async activate(prepared:PreparedScore,sessionId:string,signal:AbortSignal,onPhase:(phase:'rendering'|'preparingAudio')=>void):Promise<void> {
   this.stopActive();if(signal.aborted)throw new Error('打开已取消');

@@ -6,7 +6,7 @@ export default defineConfig({
     environment: 'node',
     coverage: {
       provider: 'v8',
-      include: ['src/core/**/*.ts', 'src/sources/**/*.ts', 'src/engine/alphatab/inspect.ts','src/engine/alphatab/prepare-score.ts','src/engine/alphatab/yopu.ts','src/engine/alphatab/chord-labels.ts','src/application/**/*.ts','src/storage/**/*.ts','src/reader/pagination.ts','src/reader/layout.ts','src/reader/layout-scheduler.ts','src/reader/spike-sample.ts','src/engine/alphatab/layout-output.ts','src-tauri/source-capture.js','src/platform/pick-score.ts','src/platform/file-gateway.ts','src/platform/source-import.ts','src/platform/atomic-storage.ts','scripts/reader-smoke-assertions.mjs'],
+      include: ['src/core/**/*.ts', 'src/sources/**/*.ts', 'src/engine/alphatab/inspect.ts','src/engine/alphatab/prepare-score.ts','src/engine/alphatab/yopu.ts','src/engine/alphatab/chord-labels.ts','src/application/**/*.ts','src/storage/**/*.ts','src/reader/pagination.ts','src/reader/layout.ts','src/reader/layout-scheduler.ts','src/reader/spike-sample.ts','src/engine/alphatab/layout-output.ts','src/engine/alphatab/performance-order.ts','src-tauri/source-capture.js','src/platform/pick-score.ts','src/platform/file-gateway.ts','src/platform/source-import.ts','src/platform/atomic-storage.ts','scripts/reader-smoke-assertions.mjs'],
       reportsDirectory: 'artifacts/coverage',
       reporter: ['text', 'html', 'json-summary','json'],
     },

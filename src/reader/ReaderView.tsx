@@ -56,7 +56,8 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   if(!committed||props.followMode!=='following'||!currentPosition)return;
   setFirst(reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null));
  },[committed,props.followMode,currentPosition?.barIndex]);
- useEffect(()=>{anchor.current=committed?.pages[first]?.barIndices[0]??null;},[committed,first]);
+ // A free-reading anchor is chosen by manual navigation. Reflow may put earlier
+ // bars in the same spread; adopting that spread's first bar would drift on each render.
  useImperativeHandle(ref,()=>({
   turn(direction){
    if(!committed||blocked)return;

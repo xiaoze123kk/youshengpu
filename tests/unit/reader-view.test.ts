@@ -20,6 +20,19 @@ function setup(){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
+ it('自由阅读跨连续重排保持逻辑锚点，手动翻页才选择新锚点',()=>{
+  const test=setup();
+  const longLayout=(request:ReaderLayoutRequest):LayoutSnapshot=>({...layout(request),height:1440,systems:Array.from({length:8},(_,index)=>({index,top:index*180,bottom:(index+1)*180,barIndices:[index]})),beats:Array.from({length:8},(_,index)=>({id:String(index+1),barIndex:index,voiceIndex:0,beatIndex:0,bounds:{x:30,y:index*180+50,width:40,height:30}}))});
+  const renderLatest=(followMode:'following'|'freeReading'='freeReading',positionBar=0)=>{const request=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,followMode,position:position(positionBar),snapshot:longLayout(request)}));};
+  renderLatest('following');act(()=>test.ref.current!.turn(1));renderLatest();expect(test.getByLabelText('第 3 页曲谱')).toBeTruthy();
+  act(()=>resize(1000,432));renderLatest();expect(test.getByLabelText('跳到第 3 小节第 1 拍')).toBeTruthy();
+  act(()=>resize(1000,232));renderLatest();expect(test.getByLabelText('第 3 页曲谱')).toBeTruthy();
+  act(()=>test.ref.current!.turn(1));renderLatest();expect(test.getByLabelText('第 5 页曲谱')).toBeTruthy();
+  act(()=>resize(1000,432));renderLatest();act(()=>resize(1000,232));renderLatest();expect(test.getByLabelText('第 5 页曲谱')).toBeTruthy();
+  renderLatest('following',6);expect(test.getByLabelText('第 7 页曲谱')).toBeTruthy();
+  act(()=>test.ref.current!.turn(-1));renderLatest('freeReading',6);
+  act(()=>resize(1000,432));renderLatest('freeReading',6);act(()=>resize(1000,232));renderLatest('freeReading',6);expect(test.getByLabelText('第 5 页曲谱')).toBeTruthy();
+ });
  it('零宽延音保留独立光标且能页内跟随，光标区不会成为seek命中区',()=>{
   vi.spyOn(HTMLElement.prototype,'offsetTop','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('reader-current-beat')?300:0;});
   vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('reader-current-beat')?30:0;});
