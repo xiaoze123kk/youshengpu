@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import React,{createRef} from 'react';
+import {render,fireEvent,act,cleanup} from '@testing-library/react';
+import {describe,it,expect,vi,beforeEach,afterEach} from 'vitest';
+import {ReaderView,type ReaderViewHandle} from '../../src/reader/ReaderView';
+import type {LayoutSnapshot,MusicPosition} from '../../src/core/contracts';
+import type {ReaderLayoutRequest} from '../../src/reader/layout-scheduler';
+
+let resize:(width:number,height:number)=>void;
+beforeEach(()=>{
+ vi.stubGlobal('ResizeObserver',class{constructor(callback:ResizeObserverCallback){resize=(width,height)=>callback([{contentRect:{width,height}} as ResizeObserverEntry],this as unknown as ResizeObserver);}observe(){resize(1000,232);}disconnect(){}});
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){const width=Number(this.style.width.replace('px',''))||474;return {x:10,y:20,left:10,top:20,right:10+width,bottom:820,width,height:800,toJSON(){}};});
+});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
+const position=(barIndex:number):MusicPosition=>({sessionId:'s',barIndex,voiceIndex:0,beatIndex:0,staffIndex:0,trackIndex:0,occurrenceIndex:0,playbackTick:barIndex*960,milliseconds:0,duration:1000});
+function layout(request:ReaderLayoutRequest):LayoutSnapshot{return {sessionId:request.sessionId,revision:request.revision,width:request.width,height:720,systems:Array.from({length:4},(_,index)=>({index,top:index*180,bottom:(index+1)*180,barIndices:[index]})),beats:Array.from({length:4},(_,index)=>({id:String(index+1),barIndex:index,voiceIndex:0,beatIndex:0,bounds:{x:30,y:index*180+50,width:40,height:30}})),fragments:[{id:'all',bounds:{x:0,y:0,width:request.width,height:720},svg:'<svg><text data-tab-symbol="X">X</text></svg>'}]};}
+function setup(){
+ const onLayoutRequest=vi.fn(),onHit=vi.fn(),onManualNavigation=vi.fn(),onPageInfo=vi.fn(),ref=createRef<ReaderViewHandle>();
+ const props={ref,sessionId:'s',snapshot:null as LayoutSnapshot|null,position:position(0),followMode:'following' as const,mode:'auto' as const,scale:1,preparing:false,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
+ const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
+}
+describe('真实谱页React承载',()=>{
+ it('零宽延音保留独立光标且能页内跟随，光标区不会成为seek命中区',()=>{
+  vi.spyOn(HTMLElement.prototype,'offsetTop','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('reader-current-beat')?300:0;});
+  vi.spyOn(HTMLElement.prototype,'offsetHeight','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('reader-current-beat')?30:0;});
+  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockImplementation(function(this:HTMLElement){return this.classList.contains('reader-paper')?200:0;});
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  snapshot.beats[0]={...snapshot.beats[0],bounds:{x:30,y:50,width:0,height:30},cursorBounds:{x:70,y:150,width:40,height:30}};
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  const cursor=test.container.querySelector<HTMLElement>('.reader-current-beat')!;
+  expect(cursor.style.left).toBe('70px');expect(cursor.style.top).toBe('150px');expect(cursor.style.width).toBe('40px');expect(cursor.style.height).toBe('30px');expect(cursor.dataset.beatId).toBe('1');
+  expect(test.queryByLabelText('跳到第 1 小节第 1 拍')).toBeNull();
+  expect(test.getByLabelText('第 1 页曲谱').scrollTop).toBe(130);
+  fireEvent.click(cursor,{clientX:90,clientY:180,detail:1});expect(test.onHit).not.toHaveBeenCalled();
+ });
+ it('普通拍仍使用原几何与SVG音符高亮',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  snapshot.fragments[0].svg='<svg><g class="b1"><text>X</text></g><g class="b2"><text>1</text></g></svg>';
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  const cursor=test.container.querySelector<HTMLElement>('.reader-current-beat')!;
+  expect(cursor.style.left).toBe('30px');expect(cursor.style.width).toBe('40px');expect(test.container.querySelector('g.b1.reader-note-current')).toBeTruthy();
+  fireEvent.click(test.getByLabelText('跳到第 1 小节第 1 拍'));expect(test.onHit.mock.calls[0][0].beatId).toBe('1');
+ });
+ it('申请单页尺寸，显示完整页组；谱面点击与空白分开',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(request)}));
+  expect(test.getAllByRole('article')).toHaveLength(2);expect(test.getByLabelText('第 1 页曲谱')).toBeTruthy();
+  fireEvent.click(test.getByLabelText('跳到第 1 小节第 1 拍'));expect(test.onHit.mock.calls[0][0]).toMatchObject({beatId:'1',revision:request.revision});
+  fireEvent.click(test.getByLabelText('第 1 页曲谱'),{clientX:11,clientY:21,detail:1});expect(test.onHit).toHaveBeenCalledOnce();
+ });
+ it('连续重排保留旧谱，禁用定位；过期session和revision不覆盖',()=>{
+  const test=setup(),first=test.onLayoutRequest.mock.calls.at(-1)![0],original=layout(first);test.rerender(React.createElement(ReaderView,{...test.props,snapshot:original}));
+  act(()=>resize(600,432));const latest=test.onLayoutRequest.mock.calls.at(-1)![0];
+  expect(test.getAllByRole('article')).toHaveLength(2);fireEvent.click(test.getByLabelText('跳到第 1 小节第 1 拍'));expect(test.onHit).not.toHaveBeenCalled();
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot:{...original,sessionId:'old'}}));expect(test.getAllByRole('article')).toHaveLength(2);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot:original}));expect(test.getAllByRole('article')).toHaveLength(2);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(latest)}));expect(test.getAllByRole('article')).toHaveLength(1);
+ });
+ it('自由阅读保留锚点，播放位置更新不拉回；返回播放处不seek',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(request)}));
+  act(()=>test.ref.current!.turn(1));expect(test.onManualNavigation).toHaveBeenCalledOnce();expect(test.getByLabelText('第 3 页曲谱')).toBeTruthy();
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(request),followMode:'freeReading',position:position(0)}));
+  act(()=>resize(600,432));const latest=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(latest),followMode:'freeReading',position:position(0)}));
+  expect(test.getByLabelText('第 2 页曲谱')).toBeTruthy();act(()=>test.ref.current!.returnToPosition());expect(test.getByLabelText('第 1 页曲谱')).toBeTruthy();expect(test.onHit).not.toHaveBeenCalled();
+ });
+ it('关闭曲谱清空旧谱；空布局不显示可翻的假页',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(request)}));
+  test.rerender(React.createElement(ReaderView,{...test.props,sessionId:'',snapshot:null,position:null}));expect(test.queryAllByRole('article')).toHaveLength(0);expect(test.getByText('打开一首曲谱，开始练习')).toBeTruthy();
+  test.rerender(React.createElement(ReaderView,test.props));const next=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:{...layout(next),systems:[],beats:[]}}));expect(test.onPageInfo.mock.calls.at(-1)![0].canNext).toBe(false);
+ });
+ it('播放跨组随行，busy时不接受翻页和seek；同尺寸不重复请求',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,position:position(3)}));expect(test.getByLabelText('第 4 页曲谱')).toBeTruthy();
+  const count=test.onLayoutRequest.mock.calls.length;act(()=>resize(1000,232));expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,position:position(3),preparing:true}));act(()=>test.ref.current!.turn(-1));act(()=>test.ref.current!.returnToPosition());expect(test.getByLabelText('第 4 页曲谱')).toBeTruthy();expect(test.onManualNavigation).not.toHaveBeenCalled();
+ });
+ it('指针按页内坐标定位，右边界和和弦上方空白不命中',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(request)}));
+  const paper=test.getByLabelText('第 1 页曲谱');fireEvent.click(paper,{clientX:50,clientY:80,detail:1});expect(test.onHit.mock.calls[0][0].point).toEqual({x:40,y:60});
+  fireEvent.click(paper,{clientX:50,clientY:40,detail:1});fireEvent.click(paper,{clientX:80,clientY:80,detail:1});expect(test.onHit).toHaveBeenCalledOnce();
+ });
+ it('键盘按下的声部beat不被重叠几何的另一声部替代',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);snapshot.beats.push({...snapshot.beats[0],id:'other',voiceIndex:1});test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  fireEvent.click(test.getAllByLabelText('跳到第 1 小节第 1 拍')[1]);expect(test.onHit.mock.calls[0][0]).toMatchObject({beatId:'other',voiceIndex:1});
+ });
+ it('同小节同声部的不同谱表高亮使用实际staff身份',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  snapshot.beats[0]={...snapshot.beats[0],trackIndex:0,staffIndex:1};snapshot.beats.push({...snapshot.beats[0],id:'staff-zero',staffIndex:0});
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));expect(test.container.querySelector('[data-current-beat="true"]')?.getAttribute('data-beat-id')).toBe('staff-zero');
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,position:{...position(0),staffIndex:1}}));expect(test.container.querySelector('[data-current-beat="true"]')?.getAttribute('data-beat-id')).toBe('1');
+ });
+ it('排版错误停止loading保留旧面且禁hit，重试申请新revision',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));act(()=>resize(600,432));
+  const failed=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot,layoutError:'排版失败'}));
+  expect(test.getByRole('region').getAttribute('aria-busy')).toBe('false');expect(test.getAllByRole('article')).toHaveLength(2);expect(test.queryByText('正在重新排版…')).toBeNull();
+  fireEvent.click(test.getByLabelText('跳到第 1 小节第 1 拍'));expect(test.onHit).not.toHaveBeenCalled();
+  act(()=>test.ref.current!.retryLayout());const retry=test.onLayoutRequest.mock.calls.at(-1)![0];expect(retry.revision).toBeGreaterThan(failed.revision);expect(retry.width).toBe(failed.width);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(retry),layoutError:null}));expect(test.getAllByRole('article')).toHaveLength(1);fireEvent.click(test.getByLabelText('跳到第 1 小节第 1 拍'));expect(test.onHit).toHaveBeenCalledOnce();
+ });
+});
+

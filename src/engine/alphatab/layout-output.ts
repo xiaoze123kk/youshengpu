@@ -1,5 +1,5 @@
 import type {rendering} from '@coderline/alphatab';
-import type {LayoutSnapshot,RenderFragment} from '../../core/contracts';
+import type {LayoutSnapshot,RenderFragment,LayoutRect} from '../../core/contracts';
 
 /** Collects public renderer outputs. The caller serializes renders and cancels stale revisions. */
 export class LayoutOutput {
@@ -29,7 +29,21 @@ export class LayoutOutput {
     if(!this.request||!this.finished||this.published||!lookup?.isFinished||!this.layouts.size||this.fragments.size!==this.layouts.size)return;
     const parts=[...this.layouts.values()];
     const systems=lookup.staffSystems.map(system=>({index:system.index,top:Math.min(system.realBounds.y,system.visualBounds.y),bottom:Math.max(system.realBounds.y+system.realBounds.h,system.visualBounds.y+system.visualBounds.h),barIndices:system.bars.map(bar=>bar.index)}));
-    const beats=lookup.staffSystems.flatMap(system=>system.bars.flatMap(master=>master.bars.flatMap(bar=>bar.beats.map(bounds=>({id:String(bounds.beat.id),barIndex:bounds.beat.voice.bar.index,voiceIndex:bounds.beat.voice.index,beatIndex:bounds.beat.index,bounds:{x:bounds.visualBounds.x,y:bounds.visualBounds.y,width:bounds.visualBounds.w,height:bounds.visualBounds.h}})))));
+    const beats=lookup.staffSystems.flatMap(system=>system.bars.flatMap(master=>master.bars.flatMap(bar=>bar.beats.flatMap(bounds=>{
+      const visual=bounds.visualBounds,line=master.lineAlignedBounds,notes=bounds.notes??[];
+      const x=Math.max(visual.x,line.x),right=Math.min(visual.x+visual.w,line.x+line.w);
+      const y=Math.max(visual.y,Math.min(line.y,...notes.map(note=>note.noteHeadBounds.y)));
+      const bottom=Math.min(visual.y+visual.h,Math.max(line.y+line.h,...notes.map(note=>note.noteHeadBounds.y+note.noteHeadBounds.h)));
+      if(bottom<=y)return [];
+      let cursorBounds:LayoutRect|undefined;
+      if(right<=x){
+        const real=bounds.realBounds,cursorX=Math.max(real.x,line.x),cursorRight=Math.min(real.x+real.w,line.x+line.w);
+        if(visual.w!==0||cursorRight<=cursorX)return [];
+        cursorBounds={x:cursorX,y,width:cursorRight-cursorX,height:bottom-y};
+      }
+      const beat=bounds.beat;
+      return [{id:String(beat.id),trackIndex:beat.voice.bar.staff.track.index,staffIndex:beat.voice.bar.staff.index,barIndex:beat.voice.bar.index,voiceIndex:beat.voice.index,beatIndex:beat.index,bounds:{x,y,width:Math.max(0,right-x),height:bottom-y},...(cursorBounds?{cursorBounds}:{})}];
+    }))));
     this.published=true;
     this.publish({...this.request,width:Math.max(...parts.map(p=>p.totalWidth)),height:Math.max(...parts.map(p=>p.totalHeight)),systems,beats,fragments:[...this.fragments.values()].sort((a,b)=>a.bounds.y-b.bounds.y||a.bounds.x-b.bounds.x)});
   }

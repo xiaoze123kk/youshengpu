@@ -3,7 +3,7 @@ import {LayoutOutput} from '../../src/engine/alphatab/layout-output';
 
 function event(){const listeners=new Set<(...args:any[])=>void>();return {on:vi.fn(fn=>listeners.add(fn)),off:vi.fn(fn=>listeners.delete(fn)),emit:(...args:any[])=>listeners.forEach(fn=>fn(...args))};}
 function setup(){
- const renderer={preRender:event(),partialLayoutFinished:event(),partialRenderFinished:event(),postRenderFinished:event(),renderResult:vi.fn(),boundsLookup:{isFinished:true,staffSystems:[{index:0,visualBounds:{x:0,y:20,w:100,h:80},realBounds:{x:0,y:10,w:100,h:100},bars:[{index:0,bars:[{beats:[{beat:{id:5,index:0,voice:{index:0,bar:{index:0}}},visualBounds:{x:5,y:30,w:20,h:40}}]}]}]}]}};
+ const renderer={preRender:event(),partialLayoutFinished:event(),partialRenderFinished:event(),postRenderFinished:event(),renderResult:vi.fn(),boundsLookup:{isFinished:true,staffSystems:[{index:0,visualBounds:{x:0,y:20,w:100,h:80},realBounds:{x:0,y:10,w:100,h:100},bars:[{index:0,lineAlignedBounds:{x:0,y:40,w:100,h:40},bars:[{beats:[{beat:{id:5,index:0,voice:{index:0,bar:{index:0,staff:{index:0,track:{index:0}}}}},notes:null as null|{noteHeadBounds:{x:number;y:number;w:number;h:number}}[],visualBounds:{x:5,y:30,w:20,h:40},realBounds:{x:5,y:30,w:40,h:40}}]}]}]}]}};
  const publish=vi.fn(),output=new LayoutOutput(renderer as never,publish);
  return {renderer,publish,output};
 }
@@ -33,5 +33,24 @@ describe('公开引擎分片收集',()=>{
   const parts=[{...fragment,id:'right',x:50},{...fragment,id:'left',x:0},{...fragment,id:'bottom',y:100}];
   for(const part of parts){renderer.partialLayoutFinished.emit(part);renderer.partialRenderFinished.emit(part);}renderer.postRenderFinished.emit();
   expect(publish.mock.calls[0][0].fragments.map((f:{id:string})=>f.id)).toEqual(['left','right','bottom']);
+ });
+ it('定位区域排除和弦装饰，同时保留伸出谱线的真实音符',()=>{
+  const {renderer,publish,output}=setup();output.begin('hit',1);
+  const master=renderer.boundsLookup.staffSystems[0].bars[0];master.bars[0].beats[0].notes=[{noteHeadBounds:{x:5,y:35,w:20,h:10}}];
+  renderer.partialLayoutFinished.emit(fragment);renderer.partialRenderFinished.emit(fragment);renderer.postRenderFinished.emit();
+  expect(publish.mock.calls[0][0].beats[0]).toMatchObject({trackIndex:0,staffIndex:0,bounds:{x:5,y:35,width:20,height:35}});
+ });
+ it.each(['x','y'])('完全位于有效谱区之外的%s区域不产生节拍命中',axis=>{
+  const {renderer,publish,output}=setup();output.begin('empty',1);renderer.boundsLookup.staffSystems[0].bars[0].lineAlignedBounds[axis as 'x'|'y']=1000;
+  renderer.partialLayoutFinished.emit(fragment);renderer.partialRenderFinished.emit(fragment);renderer.postRenderFinished.emit();expect(publish.mock.calls[0][0].beats).toEqual([]);
+ });
+ it('真实延音零宽可视拍仍有播放跨度，但不生成可点击宽度',()=>{
+  const {renderer,publish,output}=setup();output.begin('tie',1);const beat=renderer.boundsLookup.staffSystems[0].bars[0].bars[0].beats[0];beat.visualBounds.w=0;beat.notes=[{noteHeadBounds:{x:5,y:50,w:0,h:0}}];
+  renderer.partialLayoutFinished.emit(fragment);renderer.partialRenderFinished.emit(fragment);renderer.postRenderFinished.emit();
+  expect(publish.mock.calls[0][0].beats).toMatchObject([{id:'5',bounds:{x:5,y:40,width:0,height:30},cursorBounds:{x:5,y:40,width:40,height:30}}]);
+ });
+ it('连实际播放跨度也为零的拍不虚构光标宽度',()=>{
+  const {renderer,publish,output}=setup();output.begin('none',1);const beat=renderer.boundsLookup.staffSystems[0].bars[0].bars[0].beats[0];beat.visualBounds.w=0;beat.realBounds.w=0;
+  renderer.partialLayoutFinished.emit(fragment);renderer.partialRenderFinished.emit(fragment);renderer.postRenderFinished.emit();expect(publish.mock.calls[0][0].beats).toEqual([]);
  });
 });

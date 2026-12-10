@@ -5,14 +5,16 @@ const fixture=vi.hoisted(()=>{
  class Event {listeners=new Set<any>();on=(fn:any)=>this.listeners.add(fn);off=(fn:any)=>this.listeners.delete(fn);emit=(event?:any)=>this.listeners.forEach(fn=>fn(event));}
  class Api {
   error=new Event();playerReady=new Event();soundFontLoaded=new Event();midiLoaded=new Event();playerPositionChanged=new Event();playedBeatChanged=new Event();playerStateChanged=new Event();
-  renderer:any={};boundsLookup={};tickCache:any={masterBars:[{start:0,end:100,masterBar:{index:0}}],findBeat:()=>null,getBeatStart:()=>0};
+  renderer:any={};boundsLookup={};settings={display:{scale:1}};renderCalls=0;tickCache:any={masterBars:[{start:0,end:100,masterBar:{index:0}}],findBeat:()=>null,getBeatStart:()=>0};
   tickPosition=0;timePosition=0;isReadyForPlayback=false;playerState=0;playbackSpeed=1;destroyed=false;
   constructor(public host:HTMLElement){apis.push(this);}
-  renderScore(){this.host.append(document.createElement('svg'));if(throwRender)throw new Error('同步排版失败');}
-  finish(){this.renderer.output.publish({sessionId:this.renderer.output.session,revision:1,systems:[],beats:[],fragments:[],width:300,height:300});this.isReadyForPlayback=true;this.midiLoaded.emit({endTime:1000});}
+  renderScore(){this.render();}
+  render(){this.renderCalls++;this.host.append(document.createElement('svg'));if(throwRender)throw new Error('同步排版失败');}
+  updateSettings(){}
+  finish(){this.renderer.output.publish({sessionId:this.renderer.output.session,revision:this.renderer.output.revision,systems:[],beats:[],fragments:[],width:300,height:300});this.isReadyForPlayback=true;this.midiLoaded.emit({endTime:1000});}
   play(){this.playerState=1;this.playerStateChanged.emit();}pause(){this.playerState=0;this.playerStateChanged.emit();}destroy(){this.destroyed=true;}
  }
- class Output {session='';constructor(renderer:any,public publish:any){renderer.output=this;}begin(session:string){this.session=session;}dispose(){}}
+ class Output {session='';revision=0;constructor(renderer:any,public publish:any){renderer.output=this;}begin(session:string,revision:number){this.session=session;this.revision=revision;}dispose(){}}
  return {apis,Api,Output,setThrow:(value:boolean)=>{throwRender=value;}};
 });
 vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,StaveProfile:{Tab:1},synth:{PlayerState:{Playing:1}}}));
@@ -52,4 +54,21 @@ it('同步排版抛错也要清理会话与准备超时任务',async()=>{
 it('准备超时和外部取消均拒绝，不能留下活跃播放器',async()=>{
  vi.useFakeTimers();const {engine}=setup();let loading=engine.activate(prepared(),'timeout',new AbortController().signal,()=>{});const rejection=expect(loading).rejects.toThrow('超时');await vi.advanceTimersByTimeAsync(60001);await rejection;expect(engine.snapshot()).toBeNull();
  const controller=new AbortController();loading=engine.activate(prepared(),'abort',controller.signal,()=>{});controller.abort();await expect(loading).rejects.toThrow('取消');expect(engine.snapshot()).toBeNull();
+});
+const layoutRequest={sessionId:'layout',revision:2,width:480,height:600,scale:1.25,mode:'single' as const};
+it('重排等待首次激活结束，同一播放器保留实际tick和变速',async()=>{
+ const {engine}=setup();const loading=engine.activate(prepared(),'layout',new AbortController().signal,()=>{}),api=fixture.apis[0];
+ const reflow=engine.requestLayout(layoutRequest);expect(api.renderCalls).toBe(1);api.finish();await loading;await Promise.resolve();
+ engine.seekTick(42);engine.speed(.75);expect(api.renderCalls).toBe(2);api.finish();expect(await reflow).toMatchObject({sessionId:'layout',revision:2});
+ expect(engine.snapshot()).toMatchObject({tick:42,speed:.75});expect(fixture.apis).toHaveLength(1);
+});
+it('重排关闭或出错必须settle，之后允许重试且不误销毁当前播放器',async()=>{
+ const {engine}=setup();const loading=engine.activate(prepared(),'layout',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
+ let reflow=engine.requestLayout(layoutRequest);await Promise.resolve();api.error.emit({message:'重排失败'});await expect(reflow).rejects.toThrow('重排失败');expect(api.destroyed).toBe(false);
+ reflow=engine.requestLayout({...layoutRequest,revision:3});await Promise.resolve();engine.close();await expect(reflow).rejects.toThrow();expect(api.destroyed).toBe(true);
+});
+it('同步重排抛错不会锁住后续布局请求',async()=>{
+ const {engine}=setup();const loading=engine.activate(prepared(),'layout',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
+ fixture.setThrow(true);await expect(engine.requestLayout(layoutRequest)).rejects.toThrow('同步排版失败');fixture.setThrow(false);
+ const reflow=engine.requestLayout({...layoutRequest,revision:3});await Promise.resolve();api.finish();expect((await reflow).revision).toBe(3);
 });

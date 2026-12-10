@@ -3,13 +3,13 @@ import type {LayoutSnapshot,MusicPosition} from '../../core/contracts';
 import type {PreparedScore} from './prepare-score';
 import {LayoutOutput} from './layout-output';
 import {annotateLayout} from './layout-notation';
-import {ChordTabNotation} from './chord-tab-notation';
+import type {ReaderLayoutRequest} from '../../reader/layout-scheduler';
 
 export interface EngineState {sessionId:string|null;ready:boolean;playing:boolean;position:MusicPosition|null;speed:number;}
 export interface EngineSnapshot {prepared:PreparedScore;sessionId:string;tick:number;speed:number;}
 interface Active {
- generation:number;prepared:PreparedScore;sessionId:string;api:AlphaTabApi;output:LayoutOutput;notation:ChordTabNotation;revision:number;duration:number;
- reject:(error:Error)=>void;disposeWait:()=>void;layoutResolve:((layout:LayoutSnapshot)=>void)|null;
+ generation:number;prepared:PreparedScore;sessionId:string;api:AlphaTabApi;output:LayoutOutput;revision:number;duration:number;ready:Promise<void>;
+ reject:(error:Error)=>void;disposeWait:()=>void;layoutResolve:((layout:LayoutSnapshot)=>void)|null;layoutReject:((error:Error)=>void)|null;
 }
 /** One live API. Score preparation is independent; every event belongs to its creating session. */
 export class PracticeEngine {
@@ -33,8 +33,8 @@ export class PracticeEngine {
   this.stopActive();if(signal.aborted)throw new Error('打开已取消');
   const generation=++this.generation;this.host.replaceChildren();
   const api=new AlphaTabApi(this.host,{core:{fontDirectory:'/font/',engine:'svg',includeNoteBounds:true,enableLazyLoading:false},display:{staveProfile:StaveProfile.Tab,scale:1},
-   player:{enablePlayer:true,soundFont:'/soundfont/sonivox.sf2',enableCursor:true,enableUserInteraction:true,scrollElement:'.practice-score'}});
-  const notation=new ChordTabNotation(this.host,()=>api.boundsLookup);notation.setScore(prepared.score,prepared.selectedTrack);
+   player:{enablePlayer:true,soundFont:'/soundfont/sonivox.sf2',enableCursor:false,enableUserInteraction:false,enableSeekToClick:false,enablePlaybackRangeSelection:false}});
+  api.customScrollHandler={forceScrollTo(){},onBeatCursorUpdating(){},[Symbol.dispose](){}};
   let current:Active,rendered=false,settled=false,phaseChanged=false;
   let resolveReady!:()=>void,rejectReady!:(error:Error)=>void;
   const ready=new Promise<void>((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
@@ -51,22 +51,35 @@ export class PracticeEngine {
   const output=new LayoutOutput(api.renderer,raw=>{
    if(!valid())return;
    const layout=annotateLayout(raw,prepared.score,prepared.selectedTrack,api.boundsLookup!,this.measurement);
-   this.layoutChanged(layout);rendered=true;notation.apply();current.layoutResolve?.(layout);current.layoutResolve=null;checkReady();
+   this.layoutChanged(layout);rendered=true;current.layoutResolve?.(layout);checkReady();
   });
-  current={generation,prepared,sessionId,api,notation,output,revision:1,duration:0,reject,disposeWait:()=>{clearTimeout(timeout);signal.removeEventListener('abort',abort);},layoutResolve:null};
+  current={generation,prepared,sessionId,api,output,revision:0,duration:0,ready,reject,disposeWait:()=>{clearTimeout(timeout);signal.removeEventListener('abort',abort);},layoutResolve:null,layoutReject:null};
   this.active=current;this.publish({sessionId,playing:false,ready:false,position:null,speed:1});
-  api.error.on(error=>{if(valid()){reject(new Error(error.message));this.failed(error.message);}});
+  api.error.on(error=>{if(valid()){reject(new Error(error.message));current.layoutReject?.(new Error(error.message));this.failed(error.message);}});
   api.playerReady.on(checkReady);api.soundFontLoaded.on(checkReady);api.midiLoaded.on(event=>{if(valid()){current.duration=event.endTime;checkReady();}});
   api.playerPositionChanged.on(event=>{if(valid()){current.duration=event.endTime;updatePosition();}});api.playedBeatChanged.on(updatePosition);
   api.playerStateChanged.on(()=>{if(valid())this.publish({playing:api.playerState===synth.PlayerState.Playing,position:this.position(current)});});
   signal.addEventListener('abort',abort,{once:true});
   prepared.score.stylesheet.globalDisplayChordDiagramsOnTop=false;prepared.score.stylesheet.globalDisplayChordDiagramsInScore=true;
-  try{onPhase('rendering');output.begin(sessionId,1);api.renderScore(prepared.score,[prepared.selectedTrack]);}
+  try{onPhase('rendering');output.begin(sessionId,0);api.renderScore(prepared.score,[prepared.selectedTrack]);}
   catch(error){reject(error instanceof Error?error:new Error(String(error)));}
   try{await ready;}catch(error){if(valid())this.stopActive();throw error;}
  }
  async restore(snapshot:EngineSnapshot,signal:AbortSignal){
   await this.activate(snapshot.prepared,snapshot.sessionId,signal,()=>{});this.speed(snapshot.speed);this.seekTick(snapshot.tick);this.pause();
+ }
+ async requestLayout(request:ReaderLayoutRequest):Promise<LayoutSnapshot>{
+  const current=this.active;if(!current||current.sessionId!==request.sessionId)throw new Error('排版会话已过期');
+  await current.ready;if(this.active!==current)throw new Error('排版会话已过期');
+  if(current.layoutResolve)throw new Error('上一项排版尚未结束');
+  return new Promise<LayoutSnapshot>((resolve,reject)=>{
+   const clear=()=>{current.layoutResolve=null;current.layoutReject=null;};
+   current.layoutResolve=layout=>{clear();resolve(layout);};current.layoutReject=error=>{clear();reject(error);};
+   try{
+    this.host.style.width=`${request.width}px`;current.api.settings.display.scale=request.scale;current.api.updateSettings();
+    current.revision=request.revision;current.output.begin(request.sessionId,request.revision);current.api.render();
+   }catch(error){current.layoutReject?.(error instanceof Error?error:new Error(String(error)));}
+  });
  }
  play(){const current=this.active;if(current&&this.state.ready)current.api.play();}
  pause(){this.active?.api.pause();}
@@ -81,5 +94,5 @@ export class PracticeEngine {
  cancel(){this.stopActive();}
  close(){this.stopActive();this.host.replaceChildren();this.publish({sessionId:null,ready:false,playing:false,position:null});}
  dispose(){this.close();}
- private stopActive(){const current=this.active;if(!current)return;this.active=null;this.generation++;current.reject(new Error('曲谱会话已关闭'));current.disposeWait();current.output.dispose();current.notation.dispose();current.api.destroy();this.host.replaceChildren();this.publish({sessionId:null,ready:false,playing:false,position:null});}
+ private stopActive(){const current=this.active;if(!current)return;this.active=null;this.generation++;current.reject(new Error('曲谱会话已关闭'));current.disposeWait();current.output.dispose();current.api.destroy();current.layoutReject?.(new Error('排版会话已关闭'));this.host.replaceChildren();this.publish({sessionId:null,ready:false,playing:false,position:null});}
 }

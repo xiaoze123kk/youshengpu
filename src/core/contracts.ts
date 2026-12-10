@@ -38,10 +38,14 @@ export interface LayoutRect {x: number; y: number; width: number; height: number
 export interface SystemGeometry {index: number; top: number; bottom: number; barIndices: number[];}
 export interface BeatGeometry {
   id: string;
+  trackIndex?: number;
+  staffIndex?: number;
   barIndex: number;
   voiceIndex: number;
   beatIndex: number;
   bounds: LayoutRect;
+  /** Some tied continuations have no glyph or hit target, but still have a playback span. */
+  cursorBounds?: LayoutRect;
 }
 export interface RenderFragment {id: string; bounds: LayoutRect; svg: string;}
 export interface LayoutSnapshot {
