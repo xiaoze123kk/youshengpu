@@ -28,7 +28,7 @@ function PracticeApp(){
  const files=useRef(createFileGateway()),repository=useRef<ScoreRepository|null>(null);
  const reader=useRef<ReaderViewHandle>(null),scheduler=useRef<SerialLayoutScheduler|null>(null),requests=useRef(new Map<number,ReaderLayoutRequest>());
  const [layout,setLayout]=useState<LayoutSnapshot|null>(null),[layoutError,setLayoutError]=useState<string|null>(null),[requested,setRequested]=useState<ReaderLayoutRequest|null>(null);
- const [mode,setMode]=useState<ReaderMode>('auto'),[scale,setScale]=useState(1),[scaleAdjusting,setScaleAdjusting]=useState(false),[pageInfo,setPageInfo]=useState<ReaderPageInfo>({pageCount:0,visiblePages:[],columns:1,canPrevious:false,canNext:false,preparing:false,notice:null});
+ const [mode,setMode]=useState<ReaderMode>('single'),[scale,setScale]=useState(1),[scaleAdjusting,setScaleAdjusting]=useState(false),[pageInfo,setPageInfo]=useState<ReaderPageInfo>({pageCount:0,visiblePages:[],columns:1,canPrevious:false,canNext:false,preparing:false,notice:null});
  const [state,setState]=useState<EngineState>({sessionId:null,ready:false,playing:false,position:null,speed:1});
  const [follow,dispatchFollow]=useReducer(readingFollow,initialReadingFollow);
  const [importing,setImporting]=useState<ImportState|null>(null),[document,setDocument]=useState<ScoreDocument|null>(null);
@@ -49,7 +49,7 @@ function PracticeApp(){
   };
   const store=new ScoreRepository((isTauri()?createAtomicStorageGateway():createBrowserStorageGateway()),{parserVersion:'alphatab-1.9.0-yopu-1'});repository.current=store;
   const coordinator=new ImportCoordinator<PreparedScore,EngineSnapshot>({repository:store,files:files.current,sources:createSourceGateway({onNotice:message=>{if(alive)setNotice(message);}}),
-   hooks:{prepare:async(bytes,name,metadata,signal)=>{if(signal.aborted)throw new Error('已取消');return prepareScore(bytes,name,metadata);},snapshot:()=>player.snapshot(),activate:(prepared,sessionId,signal,phase)=>withLayout(sessionId,signal,()=>player.activate(prepared,sessionId,signal,phase)),restore:(snapshot,signal)=>withLayout(snapshot.sessionId,signal,()=>player.restore(snapshot,signal)),cancel:()=>{gate.cancel();layouts.cancel();player.cancel();}},
+   hooks:{prepare:async(bytes,name,metadata,signal)=>{if(signal.aborted)throw new Error('已取消');return prepareScore(bytes,name,metadata);},snapshot:()=>player.snapshot(),activate:(prepared,sessionId,signal,phase)=>{setMode('single');return withLayout(sessionId,signal,()=>player.activate(prepared,sessionId,signal,phase));},restore:(snapshot,signal)=>withLayout(snapshot.sessionId,signal,()=>player.restore(snapshot,signal)),cancel:()=>{gate.cancel();layouts.cancel();player.cancel();}},
    publish:change=>{if(!alive)return;setImporting(change);setError(change.error??'');if(change.phase==='ready'){setDocument(change.document??null);setSelected(change.document?.id??'');setNotice('');}if(['ready','failed','cancelled'].includes(change.phase))void refresh().catch(e=>setError(String(e)));},
   });flow.current=coordinator;
   const libraryController=new AbortController();
