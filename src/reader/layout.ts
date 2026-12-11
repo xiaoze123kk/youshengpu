@@ -1,8 +1,18 @@
-import type {LayoutSnapshot,ReaderPage,FollowMode} from '../core/contracts';
+import type {LayoutSnapshot,ReaderPage,FollowMode,BeatGeometry} from '../core/contracts';
 import type {ReaderMode} from './layout-scheduler';
 import {findPage,type Point} from './pagination';
 export interface ReaderDimensions {columns:1|2;width:number;height:number;notice:string|null;}
 export interface ReaderHit {sessionId:string;revision:number;beatId:string;barIndex:number;voiceIndex:number;beatIndex:number;point:Point;}
+/** Content-sized page groups, with the first staff aligned independently of score headers. */
+export function measureSpread(pages:readonly ReaderPage[],beats:readonly BeatGeometry[]):{height:number;offsets:number[]}{
+ const anchors=pages.map(page=>{
+  const positions=beats.filter(beat=>page.barIndices.includes(beat.barIndex)&&(beat.cursorBounds??beat.bounds).height>0).map(beat=>Math.max(0,(beat.cursorBounds??beat.bounds).y-page.top));
+  return positions.length?Math.min(...positions):null;
+ });
+ const firstLine=Math.max(0,...anchors.filter((value):value is number=>value!==null));
+ const offsets=anchors.map(value=>value===null?0:firstLine-value);
+ return {height:Math.max(0,...pages.map((page,index)=>Math.max(0,page.bottom-page.top)+offsets[index])),offsets};
+}
 export function measureReaderLayout(width:number,height:number,mode:ReaderMode,scale:number):ReaderDimensions|null{
  if(!Number.isFinite(width)||!Number.isFinite(height)||!Number.isFinite(scale)||scale<=0)throw new Error('无效的阅读尺寸');
  if(width<=0||height<=0)return null;

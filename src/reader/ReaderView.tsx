@@ -1,14 +1,14 @@
 import React,{forwardRef,useRef,useState,useLayoutEffect,useEffect,useImperativeHandle,useMemo,useCallback,memo} from 'react';
 import type {BeatGeometry,FollowMode,LayoutSnapshot,MusicPosition,ReaderPage} from '../core/contracts';
 import {paginateSystems,visiblePages,unprojectPoint} from './pagination';
-import {measureReaderLayout,hitTestPage,reconcileReaderPage,type ReaderDimensions,type ReaderHit} from './layout';
+import {measureReaderLayout,measureSpread,hitTestPage,reconcileReaderPage,type ReaderDimensions,type ReaderHit} from './layout';
 import type {ReaderLayoutRequest,ReaderMode} from './layout-scheduler';
 import './reader.css';
 
 export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;}
 export interface ReaderPageInfo {pageCount:number;visiblePages:number[];columns:1|2;canPrevious:boolean;canNext:boolean;preparing:boolean;notice:string|null;}
 export interface ReaderViewProps {
- sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;preparing:boolean;layoutError?:string|null;
+ sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;preparing:boolean;layoutError?:string|null;continuous?:boolean;
  onLayoutRequest(request:ReaderLayoutRequest):void;onHit(hit:ReaderHit):void;onManualNavigation():void;onPageInfo?(info:ReaderPageInfo):void;
 }
 interface Committed {snapshot:LayoutSnapshot;pages:ReaderPage[];dimensions:ReaderDimensions;}
@@ -18,6 +18,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  const viewport=useRef<HTMLDivElement>(null),callbacks=useRef(props);callbacks.current=props;
  const revision=useRef(0),requested=useRef<ReaderLayoutRequest|null>(null),requestKey=useRef('');
  const requests=useRef(new Map<number,ReaderDimensions>()),accepted=useRef<Committed|null>(null),anchor=useRef<number|null>(null);
+ const expectedScroll=useRef(0),manualScroll=useRef(false);
  const [size,setSize]=useState({width:0,height:0}),[desired,setDesired]=useState<ReaderLayoutRequest|null>(null),[committed,setCommitted]=useState<Committed|null>(null),[first,setFirst]=useState(0);
  const dimensions=useMemo(()=>measureReaderLayout(size.width,size.height,props.mode,props.scale),[size.width,size.height,props.mode,props.scale]);
  function issueLayout(format:ReaderDimensions,force=false){
@@ -52,6 +53,26 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  const busy=Boolean(props.sessionId)&&(props.preparing||!committed||committed.snapshot.sessionId!==props.sessionId||Boolean(desired&&committed.snapshot.revision!==desired.revision));
  const blocked=busy||Boolean(props.layoutError),pending=busy&&!props.layoutError;
  const currentPosition=props.position?.sessionId===committed?.snapshot.sessionId?props.position:null;
+ function scrollToSpread(index:number){
+  if(!props.continuous)return;
+  const node=viewport.current!,spread=node.querySelector<HTMLElement>(`[data-first-page="${index}"]`);
+  node.scrollTop=spread?.offsetTop??0;expectedScroll.current=node.scrollTop;
+ }
+ useLayoutEffect(()=>{
+  if(manualScroll.current){manualScroll.current=false;return;}
+  scrollToSpread(first);
+ },[committed,first,props.continuous]);
+ function onScroll(){
+  const node=viewport.current!;
+  if(!props.continuous||blocked||!committed||Math.abs(node.scrollTop-expectedScroll.current)<1)return;
+  expectedScroll.current=node.scrollTop;
+  const spreads=Array.from(node.querySelectorAll<HTMLElement>('[data-first-page]'));
+  const target=spreads.filter(spread=>spread.offsetTop<=node.scrollTop+Math.min(80,node.clientHeight/4)).at(-1);
+  const index=Number(target?.dataset.firstPage??0);
+  anchor.current=committed.pages[index]?.barIndices[0]??null;
+  if(index!==first){manualScroll.current=true;setFirst(index);}
+  callbacks.current.onManualNavigation();
+ }
  useEffect(()=>{
   if(!committed||props.followMode!=='following'||!currentPosition)return;
   setFirst(reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null));
@@ -64,9 +85,9 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
    const target=visiblePages(first+direction*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)[0]??0;
    if(target===first)return;anchor.current=committed.pages[target].barIndices[0]??null;setFirst(target);callbacks.current.onManualNavigation();
   },
-  returnToPosition(){if(committed&&!blocked&&currentPosition)setFirst(reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null));},
+  returnToPosition(){if(committed&&!blocked&&currentPosition){const index=reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null);scrollToSpread(index);setFirst(index);}},
   retryLayout(){if(dimensions)issueLayout(dimensions,true);},
- }),[committed,blocked,first,currentPosition,dimensions]);
+ }),[committed,blocked,first,currentPosition,dimensions,props.continuous]);
  const visible=committed?visiblePages(first,committed.dimensions.columns,committed.pages.length):[];
  const info:ReaderPageInfo={pageCount:committed?.pages.length??0,visiblePages:visible,columns:committed?.dimensions.columns??dimensions?.columns??1,canPrevious:!blocked&&first>0,canNext:Boolean(!blocked&&committed&&committed.pages.length>0&&visible.at(-1)!==committed.pages.length-1),preparing:pending,notice:committed?.dimensions.notice??dimensions?.notice??null};
  const infoKey=JSON.stringify(info),publishedInfo=useRef('');
@@ -75,24 +96,32 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  useEffect(()=>{
   const node=viewport.current!;node.querySelectorAll('.reader-note-current').forEach(group=>group.classList.remove('reader-note-current'));
   if(!activeBeat)return;
-  for(const group of node.querySelectorAll('svg g[class]'))if(group.classList.contains(`b${activeBeat.id}`))group.classList.add('reader-note-current');
-  if(props.followMode!=='following')return;
   const marker=node.querySelector<HTMLElement>('.reader-current-beat'),paper=marker?.closest<HTMLElement>('.reader-paper');
-  if(marker&&paper){const top=marker.offsetTop;if(top<paper.scrollTop)paper.scrollTop=top;else if(top+marker.offsetHeight>paper.scrollTop+paper.clientHeight)paper.scrollTop=top+marker.offsetHeight-paper.clientHeight;}
+  // Continuous reading keeps later pages mounted; update SVG notes only on the active page.
+  for(const group of paper?.querySelectorAll('svg g[class]')??[])if(group.classList.contains(`b${activeBeat.id}`))group.classList.add('reader-note-current');
+  if(props.followMode!=='following')return;
+  if(marker&&paper){
+   if(props.continuous){const rect=marker.getBoundingClientRect(),bounds=node.getBoundingClientRect();if(rect.top<bounds.top)node.scrollTop+=rect.top-bounds.top;else if(rect.bottom>bounds.bottom)node.scrollTop+=rect.bottom-bounds.bottom;expectedScroll.current=node.scrollTop;}
+   else{const top=marker.offsetTop;if(top<paper.scrollTop)paper.scrollTop=top;else if(top+marker.offsetHeight>paper.scrollTop+paper.clientHeight)paper.scrollTop=top+marker.offsetHeight-paper.clientHeight;}
+  }
  },[activeBeat,committed,first,props.followMode]);
  const submitHit=useCallback((hit:ReaderHit)=>callbacks.current.onHit(hit),[]);
- return <div ref={viewport} className="reader-view" role="region" aria-label="曲谱阅读区" aria-busy={pending} data-reader-preparing={pending} data-reader-interaction-disabled={blocked}>
+ const groups=committed&&props.continuous?Array.from({length:Math.ceil(committed.pages.length/committed.dimensions.columns)},(_,index)=>visiblePages(index*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)):[visible];
+ return <div ref={viewport} className="reader-view" role="region" aria-label="曲谱阅读区" tabIndex={props.continuous?0:undefined} onScroll={onScroll} aria-busy={pending} data-continuous={Boolean(props.continuous)} data-reader-preparing={pending} data-reader-interaction-disabled={blocked}>
   {pending&&committed&&<div className="reader-layout-status" role="status">正在重新排版…</div>}
   {!committed&&<div className="reader-empty" role="status">{props.layoutError?'曲谱暂时无法排版，请重试':props.sessionId?'正在准备曲谱…':'打开一首曲谱，开始练习'}</div>}
-  <div className="reader-spread" data-columns={info.columns}>
-   {committed&&visible.map(index=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={committed.dimensions.height} activeBeat={activeBeat} disabled={blocked} onHit={submitHit}/>)}
-  </div>
+  <div className="reader-pages">{groups.map((group,index)=>{
+   const geometry=measureSpread(group.map(index=>committed!.pages[index]),committed?.snapshot.beats??[]);
+   return <div key={index} className="reader-spread" data-first-page={group[0]??0} data-columns={info.columns} data-page-count={group.length} style={{'--reader-paper-width':`${committed?.snapshot.width??0}px`} as React.CSSProperties}>
+    {committed&&group.map((index,column)=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={props.continuous?geometry.height:committed.dimensions.height} contentOffset={props.continuous?geometry.offsets[column]:0} continuous={props.continuous} activeBeat={activeBeat&&committed.pages[index].barIndices.includes(activeBeat.barIndex)?activeBeat:null} disabled={blocked} onHit={submitHit}/>)}
+   </div>;
+  })}</div>
   {info.notice&&<p className="reader-layout-notice" role="status">{info.notice}</p>}
  </div>;
 });
 
-interface PaperProps {snapshot:LayoutSnapshot;page:ReaderPage;height:number;activeBeat:BeatGeometry|null;disabled:boolean;onHit(hit:ReaderHit):void;}
-const Paper=memo(function Paper({snapshot,page,height,activeBeat,disabled,onHit}:PaperProps){
+interface PaperProps {snapshot:LayoutSnapshot;page:ReaderPage;height:number;contentOffset:number;continuous?:boolean;activeBeat:BeatGeometry|null;disabled:boolean;onHit(hit:ReaderHit):void;}
+const Paper=memo(function Paper({snapshot,page,height,contentOffset,continuous,activeBeat,disabled,onHit}:PaperProps){
  const content=useRef<HTMLDivElement>(null),rangeHeight=page.bottom-page.top;
  const fragments=useMemo(()=>snapshot.fragments.filter(fragment=>fragment.bounds.y<page.bottom&&fragment.bounds.y+fragment.bounds.height>page.top),[snapshot,page]);
  const beats=useMemo(()=>snapshot.beats.filter(beat=>page.barIndices.includes(beat.barIndex)&&beat.bounds.width>0&&beat.bounds.height>0),[snapshot,page]);
@@ -104,7 +133,7 @@ const Paper=memo(function Paper({snapshot,page,height,activeBeat,disabled,onHit}
  const selected=activeBeat&&page.barIndices.includes(activeBeat.barIndex)?activeBeat:null;
  const cursor=selected?.cursorBounds??selected?.bounds;
  return <article className="reader-paper" aria-label={`第 ${page.index+1} 页曲谱`} style={{width:snapshot.width,height}} onClick={event=>pointer(event)} data-page-index={page.index}>
-  <div ref={content} className="reader-page-content" style={{width:snapshot.width,minHeight:height}}>
+  <div ref={content} className="reader-page-content" style={{width:snapshot.width,top:contentOffset,minHeight:continuous?rangeHeight:height}}>
    <div className="reader-page-slice at-surface at" style={{height:rangeHeight}}>
     {fragments.map(fragment=><div key={fragment.id} className="reader-fragment" style={{left:fragment.bounds.x,top:fragment.bounds.y-page.top,width:fragment.bounds.width,height:fragment.bounds.height}} dangerouslySetInnerHTML={{__html:fragment.svg}}/>)}
     {selected&&cursor&&<div className="reader-current-beat" aria-hidden="true" data-beat-id={selected.id} style={{left:cursor.x,top:cursor.y-page.top,width:cursor.width,height:cursor.height}}/>}

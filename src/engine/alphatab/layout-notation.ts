@@ -1,6 +1,7 @@
 import type {model,rendering} from '@coderline/alphatab';
 import type {LayoutSnapshot} from '../../core/contracts';
 import {buildChordNoteLabels} from './chord-labels';
+import {restyleChordDiagrams} from './chord-diagrams';
 
 /** Annotate engine-owned SVG using SVG-local matrices, independent of the page's screen origin. */
 export function annotateLayout(layout:LayoutSnapshot,score:model.Score,trackIndex:number,lookup:rendering.BoundsLookup,measurement:HTMLElement):LayoutSnapshot{
@@ -10,6 +11,7 @@ export function annotateLayout(layout:LayoutSnapshot,score:model.Score,trackInde
   }
   const fragments=layout.fragments.map(fragment=>{
     measurement.innerHTML=fragment.svg;
+    restyleChordDiagrams(measurement);
     for(const group of measurement.querySelectorAll<SVGGElement>('g[class]')){
       const key=[...group.classList].find(name=>/^b\d+$/.test(name));const labels=key?byBeat.get(key):undefined;if(!labels)continue;
       const beat=labels.values().next().value!.note.beat;

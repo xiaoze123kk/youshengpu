@@ -1,8 +1,9 @@
-import {AlphaTabApi,StaveProfile,synth} from '@coderline/alphatab';
+import {AlphaTabApi,NotationElement,StaveProfile,synth} from '@coderline/alphatab';
 import type {LayoutSnapshot,MusicPosition} from '../../core/contracts';
 import type {PreparedScore} from './prepare-score';
 import {LayoutOutput} from './layout-output';
 import {annotateLayout} from './layout-notation';
+import {chordDiagramResources} from './chord-diagrams';
 import {locatePerformance} from './performance-order';
 import type {ReaderLayoutRequest} from '../../reader/layout-scheduler';
 
@@ -33,7 +34,8 @@ export class PracticeEngine {
  async activate(prepared:PreparedScore,sessionId:string,signal:AbortSignal,onPhase:(phase:'rendering'|'preparingAudio')=>void):Promise<void> {
   this.stopActive();if(signal.aborted)throw new Error('打开已取消');
   const generation=++this.generation;this.host.replaceChildren();
-  const api=new AlphaTabApi(this.host,{core:{fontDirectory:'/font/',engine:'svg',includeNoteBounds:true,enableLazyLoading:false},display:{staveProfile:StaveProfile.Tab,scale:1},
+  const api=new AlphaTabApi(this.host,{core:{fontDirectory:'/font/',engine:'svg',includeNoteBounds:true,enableLazyLoading:false},display:{staveProfile:StaveProfile.Tab,scale:1,padding:[20,12,20,12],resources:chordDiagramResources(),systemPaddingTop:4,systemPaddingBottom:4,effectBandPaddingBottom:3},
+   notation:{elements:new Map([[NotationElement.ScoreTitle,false]])},
    player:{enablePlayer:true,soundFont:'/soundfont/sonivox.sf2',enableCursor:false,enableUserInteraction:false,enableSeekToClick:false,enablePlaybackRangeSelection:false}});
   api.customScrollHandler={forceScrollTo(){},onBeatCursorUpdating(){},[Symbol.dispose](){}};
   let current:Active,rendered=false,settled=false,phaseChanged=false;

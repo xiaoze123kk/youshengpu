@@ -7,7 +7,7 @@ const fixture=vi.hoisted(()=>{
   error=new Event();playerReady=new Event();soundFontLoaded=new Event();midiLoaded=new Event();playerPositionChanged=new Event();playedBeatChanged=new Event();playerStateChanged=new Event();
   renderer:any={};boundsLookup={};settings={display:{scale:1}};renderCalls=0;tickCache:any={masterBars:[{start:0,end:100,masterBar:{index:0}}],findBeat:()=>null,getBeatStart:()=>0};
   tickPosition=0;timePosition=0;isReadyForPlayback=false;playerState=0;playbackSpeed=1;destroyed=false;
-  constructor(public host:HTMLElement){apis.push(this);}
+  constructor(public host:HTMLElement,public options:any){apis.push(this);}
   renderScore(){this.render();}
   render(){this.renderCalls++;this.host.append(document.createElement('svg'));if(throwRender)throw new Error('同步排版失败');}
   updateSettings(){}
@@ -17,7 +17,7 @@ const fixture=vi.hoisted(()=>{
  class Output {session='';revision=0;constructor(renderer:any,public publish:any){renderer.output=this;}begin(session:string,revision:number){this.session=session;this.revision=revision;}dispose(){}}
  return {apis,Api,Output,setThrow:(value:boolean)=>{throwRender=value;}};
 });
-vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,StaveProfile:{Tab:1},synth:{PlayerState:{Playing:1}}}));
+vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,StaveProfile:{Tab:1},NotationElement:{ScoreTitle:0},synth:{PlayerState:{Playing:1}}}));
 vi.mock('../../src/engine/alphatab/layout-output',()=>({LayoutOutput:fixture.Output}));
 vi.mock('../../src/engine/alphatab/layout-notation',()=>({annotateLayout:(layout:unknown)=>layout}));
 vi.mock('../../src/engine/alphatab/chord-tab-notation',()=>({ChordTabNotation:class {setScore(){}apply(){}dispose(){}}}));
@@ -27,6 +27,15 @@ const prepared=()=>({score:{stylesheet:{},tracks:[{staves:[]}]},selectedTrack:0,
 const instances:PracticeEngine[]=[];
 function setup(){const host=document.createElement('div'),states:any[]=[],layouts:any[]=[],errors:string[]=[];const engine=new PracticeEngine(host,document.createElement('div'),state=>states.push(state),layout=>layouts.push(layout),error=>errors.push(error));instances.push(engine);return {engine,host,states,layouts,errors};}
 afterEach(()=>{instances.splice(0).forEach(engine=>engine.dispose());fixture.apis.length=0;fixture.setThrow(false);vi.useRealTimers();});
+it('阅读页已提供曲名，引擎不再排重复大标题，收紧纸边距但保留原谱与字号',async()=>{
+ const {engine}=setup(),score=prepared();(score.score as any).title='保留曲名';
+ const loading=engine.activate(score,'compact',new AbortController().signal,()=>{}),api=fixture.apis[0];
+ api.finish();await loading;
+ expect(api.options.notation?.elements.get(0)).toBe(false);
+ expect(api.options.display).toMatchObject({scale:1,padding:[20,12,20,12]});
+ expect(api.options.display).toMatchObject({systemPaddingTop:4,systemPaddingBottom:4,effectBandPaddingBottom:3});
+ expect(score.score.title).toBe('保留曲名');
+});
 it('激活只等待自己的排版和音色，变速/定位/播放不创建第二播放器',async()=>{
  const {engine,states}=setup();const phases:string[]=[];const loading=engine.activate(prepared(),'one',new AbortController().signal,phase=>phases.push(phase));
  expect(states.at(-1).ready).toBe(false);fixture.apis[0].finish();await loading;

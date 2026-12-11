@@ -1,10 +1,27 @@
 import {describe,it,expect} from 'vitest';
-import {measureReaderLayout,hitTestPage,reconcileReaderPage} from '../../src/reader/layout';
+import {measureReaderLayout,hitTestPage,reconcileReaderPage,measureSpread} from '../../src/reader/layout';
 it('极窄窗口保留最低排版宽度，通过阅读区横向滚动显示完整谱表',()=>{
  expect(measureReaderLayout(220,450,'single',1)).toMatchObject({width:440,notice:'窗口较窄，可在谱面内横向滚动'});
  expect(measureReaderLayout(300,450,'single',1.5)?.width).toBe(660);
 });
 import type {LayoutSnapshot,ReaderPage} from '../../src/core/contracts';
+describe('连续谱页高度与双页对齐',()=>{
+ const left:ReaderPage={index:0,top:0,bottom:180,systemIndices:[0],barIndices:[0]};
+ const right:ReaderPage={index:1,top:200,bottom:320,systemIndices:[1],barIndices:[1]};
+ const beat=(barIndex:number,y:number)=>({id:String(barIndex),barIndex,voiceIndex:0,beatIndex:0,bounds:{x:0,y,width:10,height:20}});
+ it('单页只占实际内容高度，空组没有假留白',()=>{
+  expect(measureSpread([left],[beat(0,80)])).toEqual({height:180,offsets:[0]});
+  expect(measureSpread([],[])).toEqual({height:0,offsets:[]});
+ });
+ it('左右页首行六线谱对齐，组高由内容决定',()=>{
+  expect(measureSpread([left,right],[beat(0,80),beat(1,220)])).toEqual({height:180,offsets:[0,60]});
+  expect(measureSpread([left,right],[beat(0,20),beat(1,280)])).toEqual({height:240,offsets:[60,0]});
+ });
+ it('无节拍页不猜测谱线位置；零宽延音使用独立光标，忽略其他页及无高度几何',()=>{
+  expect(measureSpread([left,right],[])).toEqual({height:180,offsets:[0,0]});
+  expect(measureSpread([left,right],[{...beat(0,20),cursorBounds:{x:0,y:70,width:10,height:20}},beat(1,210),beat(99,0),{...beat(1,201),bounds:{x:0,y:201,width:0,height:0}}])).toEqual({height:180,offsets:[0,60]});
+ });
+});
 const page:ReaderPage={index:0,top:100,bottom:300,systemIndices:[0],barIndices:[0]};
 const snapshot:LayoutSnapshot={sessionId:'s',revision:2,width:400,height:800,systems:[],fragments:[],beats:[{id:'7',barIndex:0,voiceIndex:0,beatIndex:0,bounds:{x:30,y:140,width:40,height:50}},{id:'8',barIndex:1,voiceIndex:0,beatIndex:0,bounds:{x:100,y:350,width:20,height:20}}]};
 describe('阅读器布局尺寸',()=>{
