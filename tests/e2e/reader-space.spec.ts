@@ -1,10 +1,11 @@
+import {libraryReady,openLibraryScore} from './library-helpers';
 import {test,expect} from '@playwright/test';
 import {writeFile} from 'node:fs/promises';
 
 test('谱页连续衔接不撑满空白，双页首行对齐且有清楚分隔',async({page})=>{
  await page.setViewportSize({width:1440,height:900});await page.goto('/');
- await expect(page.getByLabel('本机已保存曲谱').locator('option')).toHaveCount(28,{timeout:30000});
- await page.getByLabel('本机已保存曲谱').selectOption({label:'老街'});await page.getByRole('button',{name:'打开曲谱',exact:true}).click();
+ await libraryReady(page);
+ await openLibraryScore(page,'老街');
  await expect(page.getByRole('heading',{name:'老街',exact:true})).toBeVisible({timeout:30000});
  await page.getByRole('button',{name:'单页',exact:true}).click();await expect(page.locator('.reader-view')).toHaveAttribute('data-reader-preparing','false');
  const gaps=await page.locator('.reader-paper').evaluateAll(papers=>papers.map(paper=>paper.getBoundingClientRect().height-paper.querySelector('.reader-page-slice')!.getBoundingClientRect().height));
@@ -32,9 +33,8 @@ test('谱页连续衔接不撑满空白，双页首行对齐且有清楚分隔',
 
 test('紧凑曲名栏将空间还给谱面，暂停跟随不再新增整行横幅',async({page})=>{
  await page.setViewportSize({width:1440,height:900});await page.goto('/');
- await expect(page.getByLabel('本机已保存曲谱').locator('option')).toHaveCount(28,{timeout:30000});
- await page.getByLabel('本机已保存曲谱').selectOption({label:'老街'});
- await page.getByRole('button',{name:'打开曲谱',exact:true}).click();
+ await libraryReady(page);
+ await openLibraryScore(page,'老街');
  await expect(page.getByRole('heading',{name:'老街',exact:true})).toBeVisible({timeout:30000});
  await page.getByRole('button',{name:'单页',exact:true}).click();
  await expect(page.locator('.reader-view')).toHaveAttribute('data-reader-preparing','false');

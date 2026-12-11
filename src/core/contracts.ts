@@ -23,6 +23,7 @@ export interface ScoreDocument {
 export type ImportPhase = 'reading' | 'validating' | 'saving' | 'rendering' | 'preparingAudio' | 'ready' | 'cancelled' | 'failed';
 export interface ImportState {operationId: number; phase: ImportPhase; error?: string; document?: ScoreDocument;}
 export interface MusicPosition {
+  performanceIndex: number;
   sessionId: string;
   playbackTick: number;
   milliseconds: number;
@@ -34,12 +35,16 @@ export interface MusicPosition {
   beatIndex: number;
   occurrenceIndex: number;
 }
+export interface PerformanceStep {
+  performanceIndex:number;barIndex:number;occurrenceIndex:number;startTick:number;endTick:number;
+}
 export interface LayoutRect {x: number; y: number; width: number; height: number;}
 export interface SystemGeometry {index: number; top: number; bottom: number; barIndices: number[];}
 export interface BeatGeometry {
   id: string;
   trackIndex?: number;
   staffIndex?: number;
+  notation?: 'numbered';
   barIndex: number;
   voiceIndex: number;
   beatIndex: number;

@@ -46,7 +46,7 @@ test('真实曲谱渲染、合成音频、同步高亮、暂停、定位和变�
  await page.waitForTimeout(500);expect(Math.abs((await diagnostic(page)).milliseconds-paused)).toBeLessThan(200);
  await page.getByLabel('播放进度').fill('30000');
  await expect.poll(async()=>Math.abs((await diagnostic(page)).milliseconds-30000)).toBeLessThan(500);
- await page.getByLabel('播放速度').selectOption('0.5');
+ await page.getByLabel('演奏速度',{exact:true}).fill('50');
  await page.getByRole('button',{name:'播放',exact:true}).click();
  await page.waitForTimeout(500);const slowStart=await diagnostic(page);
  await page.waitForTimeout(2200);const slowEnd=await diagnostic(page),slowTickDelta=slowEnd.tick-slowStart.tick;

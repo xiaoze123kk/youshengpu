@@ -11,11 +11,11 @@ describe('有谱么阅读字号和弦线间距',()=>{
    expect(measureLyricTextWidth('18px Arial','词')).toBe(107);expect(createElement).toHaveBeenCalledTimes(2);
   }finally{vi.unstubAllGlobals();}
  });
- it('使用清楚的 18px 中文无衬线歌词，六线间距为 14px，并保留和弦图配置',()=>{
+ it('使用常规字重的 18px 宋体歌词，六线间距为 14px，并保留和弦图配置',()=>{
   const resources=readerResources();
-  expect(resources.elementFonts.get('EffectLyrics')).toBe('18px "Microsoft YaHei", "PingFang SC", Arial, sans-serif');
+  expect(resources.elementFonts.get('EffectLyrics')).toBe('18px "SimSun", "Songti SC", "Noto Serif CJK SC", serif');
   expect(resources.engravingSettings.tabLineSpacing).toBe(14);
   expect(resources.elementFonts.get('EffectChordNames')).toBe('10px Arial, sans-serif');
-  expect(resources.engravingSettings.chordDiagramStringSpacing).toBe(6);
+  expect(resources.engravingSettings.chordDiagramStringSpacing).toBe(6.9);
  });
 });

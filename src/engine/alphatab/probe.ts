@@ -1,9 +1,11 @@
-import { AlphaTabApi, StaveProfile, synth } from '@coderline/alphatab';
+import { AlphaTabApi, Environment, StaveProfile, synth } from '@coderline/alphatab';
 import { inspectGuitarPro,inspectScore, type ScoreSummary } from './inspect';
 import {readYopuPackage} from '../../sources/yopu/package';
 import {readYopuScore} from '../../sources/yopu/score';
 import {convertYopuScore} from './yopu';
 import {ChordTabNotation} from './chord-tab-notation';
+import {configureStrumRendering} from './strum-rendering';
+import {readerNotationElements} from './notation-visibility';
 
 export interface ProbeState {
   ready: boolean;
@@ -23,9 +25,11 @@ export class AlphaTabProbe {
   private state: ProbeState = { ready:false, playing:false, milliseconds:0, duration:0, tick:0, systems:0 };
 
   constructor(host: HTMLElement, private onState:(state:ProbeState)=>void, private onError:(message:string)=>void) {
+    configureStrumRendering(Environment);
     this.api = new AlphaTabApi(host, {
-      core: { fontDirectory:'/font/', engine:'svg', includeNoteBounds:true },
+      core: { fontDirectory:'/font/', engine:'svg', includeNoteBounds:true, useWorkers:false },
       display: { staveProfile:StaveProfile.Tab, scale:1 },
+      notation: { elements:readerNotationElements() },
       player: { enablePlayer:true, soundFont:'/soundfont/sonivox.sf2', enableCursor:true, enableUserInteraction:true,scrollElement:'.verification-reader' },
     });
     this.notation=new ChordTabNotation(host,()=>this.api.boundsLookup);

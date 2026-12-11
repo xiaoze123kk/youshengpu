@@ -37,3 +37,16 @@
 /* Reserve wrapped controls so showing “回到播放处” cannot resize the reader mid-scroll. */
 @container(max-width:650px){.practice-header.is-reading{min-height:112px}}
 @container(max-width:280px){.practice-header.is-reading{min-height:156px}}
+
+.auto-scroll-button[aria-pressed=true]{background:#edf1fc;border-color:#dbe3fa;color:var(--blue)}
+.auto-scroll-button svg{flex:none}
+.occurrence-backdrop{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:16px;background:#17233a55}
+.occurrence-dialog{box-sizing:border-box;width:min(420px,100%);max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border-radius:20px;background:white;box-shadow:0 16px 60px #14245433}
+.occurrence-dialog h2{font-size:18px;line-height:1.5;margin:0 0 8px}.occurrence-dialog p{font-size:13px;line-height:1.7;color:#626b7a}
+.occurrence-dialog>div{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.speed-control input[type=range]{min-width:60px;flex:1;accent-color:var(--blue)}.speed-control output{font-size:12px;min-width:36px;text-align:right}
+.follow-control[aria-hidden=true]{visibility:hidden;pointer-events:none}
+.auto-scroll-settings{width:100%;min-width:0;display:flex;flex-direction:column;gap:8px}
+.auto-scroll-settings label{font-size:12px;flex-wrap:wrap}
+.auto-scroll-settings output{font-size:11px;color:#626b7a;font-variant-numeric:tabular-nums}
+.auto-scroll-settings input{width:100%;min-width:0;margin:0;accent-color:var(--blue)}
+.auto-scroll-speed-ends{display:flex;justify-content:space-between;color:#999faa;font-size:10px}

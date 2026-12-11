@@ -2,6 +2,18 @@ import {describe,it,expect,vi} from 'vitest';
 import {configureLyricRendering} from '../../src/engine/alphatab/lyric-rendering';
 
 describe('alphaTab 1.9 歌词排版兼容',()=>{
+ it('简谱歌词贴近减时线，仍预留完整字体行盒',()=>{
+  const paint=vi.fn(),effect={effectId:'EffectLyrics',createNewGlyph:(_renderer:unknown,_beat:unknown)=>({width:20,height:18,_linePositions:[0],_lines:['词'],_maxLineWidth:20,font:{toCssString:()=> '18px Arial'},doLayout(){},paint,getBoundingBoxLeft:()=>-10,getBoundingBoxRight:()=>10})};
+  configureLyricRendering({defaultRenderers:[{effectBands:[{effect,mode:2}]}]},()=>20);
+  const glyph=effect.createNewGlyph({bar:{staff:{showNumbered:true}}},{});glyph.doLayout();expect(glyph.height).toBe(28);glyph.paint(10,20,{});expect(paint).toHaveBeenCalledWith(10,24,{});
+ });
+ it('简谱使用同一个下方歌词效果栏，重复配置不复制',()=>{
+  const lyric={effect:{effectId:'EffectLyrics'},mode:2},numbered={staffId:'numbered',effectBands:[] as typeof lyric[]};
+  const environment={defaultRenderers:[{staffId:'tab',effectBands:[lyric]},numbered]};
+  configureLyricRendering(environment);configureLyricRendering(environment);
+  expect(numbered.effectBands).toEqual([lyric]);expect(lyric.mode).toBe(1);
+  configureLyricRendering({defaultRenderers:[{effectBands:[lyric]},{staffId:'numbered'}]});
+ });
  it('使用引擎的下方效果栏为歌词排版，其他效果保持原位置，重复配置安全',()=>{
   const lyric={effect:{effectId:'EffectLyrics',contributesToBeatSpacing:false,shouldCreateGlyph:(_r:unknown,_b:{lyrics?:string[]|null}|null)=>true},mode:2},chord={effect:{effectId:'EffectChordNames'},mode:0};
   const environment={defaultRenderers:[{effectBands:[chord]},{effectBands:[lyric]}]};

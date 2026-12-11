@@ -4,9 +4,31 @@ import {buildChordNoteLabels} from '../../src/engine/alphatab/chord-labels';
 import {readYopuScore} from '../../src/sources/yopu/score';
 import {convertYopuScore} from '../../src/engine/alphatab/yopu';
 import {sourceBytes,minimalColumns} from '../fixtures/yopu';
-import {midi,Settings} from '@coderline/alphatab';
+import {midi,model,Settings} from '@coderline/alphatab';
 
 describe('和弦指法内音用 X，其他品格用数字',()=>{
+ it.each([model.BrushType.BrushUp,model.BrushType.BrushDown,model.BrushType.ArpeggioUp,model.BrushType.ArpeggioDown])('扫弦和琶音 %s 不叠加和弦 X，保留旋律品格、原演奏属性与 MIDI',brush=>{
+  const source=readYopuScore(sourceBytes(minimalColumns(),['Cmaj7']));
+  const first=source.tracks[0].staves[0].bars[0].voices[0].beats[0];
+  first.notes[0].fields.string=4;first.notes[0].fields.fret=1;
+  const score=convertYopuScore(source,'扫弦'),beat=score.tracks[0].staves[0].bars[0].voices[0].beats[0],note=beat.notes[0];
+  beat.brushType=brush;
+  const binary=()=>{const file=new midi.MidiFile();new midi.MidiFileGenerator(score,new Settings(),new midi.AlphaSynthMidiFileHandler(file)).generate();return JSON.stringify(file.tracks.map(t=>t.events));};
+  const before=binary();expect(buildChordNoteLabels(score,0).get(note.id)?.symbol).toBe('');
+  note.isGhost=true;expect(buildChordNoteLabels(score,0).get(note.id)?.symbol).toBe('');note.isGhost=false;
+  expect(binary()).toBe(before);expect(note.fret).toBe(1);expect(note.isDead).toBe(false);expect(beat.brushType).toBe(brush);
+  note.fret=2;expect(buildChordNoteLabels(score,0).get(note.id)?.symbol).toBe('2');
+  note.fret=1;note.isDead=true;expect(buildChordNoteLabels(score,0).has(note.id)).toBe(false);
+  note.isDead=false;note.harmonicType=model.HarmonicType.Natural;expect(buildChordNoteLabels(score,0).has(note.id)).toBe(false);
+  note.harmonicType=model.HarmonicType.None;note.fret=0;beat.chord!.strings[6-note.string]=0;expect(buildChordNoteLabels(score,0).get(note.id)?.symbol).toBe('');
+  beat.chordId=null;expect(buildChordNoteLabels(score,0).get(note.id)?.symbol).toBe('0');
+ });
+ it.each([model.BrushType.None])('普通分解和弦 %s 继续显示和弦 X',brush=>{
+  const score=convertYopuScore(readYopuScore(sourceBytes(minimalColumns(),['Cmaj7'])),'分解');
+  const beat=score.tracks[0].staves[0].bars[0].voices[0].beats[0],note=beat.notes[0];
+  beat.brushType=brush;note.string=5;note.fret=1;
+  expect(buildChordNoteLabels(score,0).get(note.id)?.symbol).toBe('X');
+ });
  it('逐弦匹配源指法，包括空弦；不按音名猜测指法',()=>{
   expect(getTabSymbol(3,3)).toBe('X');expect(getTabSymbol(0,0)).toBe('X');
   expect(getTabSymbol(2,3)).toBe('2');expect(getTabSymbol(0,-1)).toBe('0');

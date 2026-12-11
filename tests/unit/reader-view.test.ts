@@ -12,7 +12,7 @@ beforeEach(()=>{
  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){const width=Number(this.style.width.replace('px',''))||474;return {x:10,y:20,left:10,top:20,right:10+width,bottom:820,width,height:800,toJSON(){}};});
 });
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
-const position=(barIndex:number):MusicPosition=>({sessionId:'s',barIndex,voiceIndex:0,beatIndex:0,staffIndex:0,trackIndex:0,occurrenceIndex:0,playbackTick:barIndex*960,milliseconds:0,duration:1000});
+const position=(barIndex:number):MusicPosition=>({sessionId:'s',barIndex,performanceIndex:barIndex,voiceIndex:0,beatIndex:0,staffIndex:0,trackIndex:0,occurrenceIndex:0,playbackTick:barIndex*960,milliseconds:0,duration:1000});
 function layout(request:ReaderLayoutRequest):LayoutSnapshot{return {sessionId:request.sessionId,revision:request.revision,width:request.width,height:720,systems:Array.from({length:4},(_,index)=>({index,top:index*180,bottom:(index+1)*180,barIndices:[index]})),beats:Array.from({length:4},(_,index)=>({id:String(index+1),barIndex:index,voiceIndex:0,beatIndex:0,bounds:{x:30,y:index*180+50,width:40,height:30}})),fragments:[{id:'all',bounds:{x:0,y:0,width:request.width,height:720},svg:'<svg><text data-tab-symbol="X">X</text></svg>'}]};}
 function setup(continuous=false){
  const onLayoutRequest=vi.fn(),onHit=vi.fn(),onManualNavigation=vi.fn(),onPageInfo=vi.fn(),ref=createRef<ReaderViewHandle>();
@@ -20,7 +20,30 @@ function setup(continuous=false){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
- it('拖动谱面大小先实时缩放旧谱，松手后才排版且不闪重新排版提示',()=>{
+ it('同一音乐会话恢复到新引擎实例时重新提交布局，保留音乐位置和单调修订号',()=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,position:position(2)}));
+  const count=test.onLayoutRequest.mock.calls.length;
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,position:position(2),layoutGeneration:1}));
+  expect(test.onLayoutRequest).toHaveBeenCalledTimes(count+1);
+  const next=test.onLayoutRequest.mock.calls.at(-1)![0];expect(next.sessionId).toBe(request.sessionId);expect(next.revision).toBeGreaterThan(request.revision);
+ });
+ it('按下节拍先暂停进度，保持布局直到点击或实际滚动，避免窄屏目标移位',()=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),onInteractionStart=vi.fn();
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,lineFollow:true,onInteractionStart}));
+  const region=test.getByRole('region');test.onManualNavigation.mockClear();
+  fireEvent.pointerDown(region);fireEvent.touchStart(region);expect(onInteractionStart).toHaveBeenCalledTimes(2);expect(test.onManualNavigation).not.toHaveBeenCalled();
+  fireEvent.wheel(region);expect(test.onManualNavigation).toHaveBeenCalledOnce();
+ });
+ it('弹唱跟谱的滚轮、键盘和触摸操作通知暂停，卸载后不再通知',()=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,lineFollow:true}));
+  const region=test.getByRole('region');test.onManualNavigation.mockClear();
+  fireEvent.wheel(region);fireEvent.touchStart(region);fireEvent.keyDown(region,{key:'PageDown'});expect(test.onManualNavigation).toHaveBeenCalledTimes(3);
+  fireEvent.keyDown(region,{key:'a'});expect(test.onManualNavigation).toHaveBeenCalledTimes(3);
+  test.unmount();fireEvent.wheel(region);expect(test.onManualNavigation).toHaveBeenCalledTimes(3);
+ });
+ it('拖动及松手都只等比例缩放，保留原分行和页面宽度',()=>{
   vi.useFakeTimers();
   try{
    const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
@@ -30,20 +53,20 @@ describe('真实谱页React承载',()=>{
    expect(test.queryByText('正在重新排版…')).toBeNull();expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
    act(()=>vi.advanceTimersByTime(1000));expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
    test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale:1.37,scaleAdjusting:false}));
-   act(()=>vi.advanceTimersByTime(150));const next=test.onLayoutRequest.mock.calls.at(-1)![0];expect(next.scale).toBe(1.37);
+   act(()=>vi.advanceTimersByTime(150));const next=test.onLayoutRequest.mock.calls.at(-1)![0];expect(next.scale).toBe(1);expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
    expect(test.queryByText('正在重新排版…')).toBeNull();
    test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(next),scale:1.37,scaleAdjusting:false}));
-   expect(test.container.querySelector<HTMLElement>('.reader-pages')!.style.zoom).toBe('1');expect(test.getByRole('region').dataset.readerPreparing).toBe('false');
+   expect(test.container.querySelector<HTMLElement>('.reader-pages')!.style.zoom).toBe('1.37');expect(test.getByRole('region').dataset.readerPreparing).toBe('false');
   }finally{vi.useRealTimers();}
  });
- it('连续滚轮预览只排最后一次尺寸，旧布局不能覆盖最新预览',()=>{
+ it('连续滚轮缩放不触发自动填充或重排',()=>{
   vi.useFakeTimers();
   try{
    const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
    test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));const count=test.onLayoutRequest.mock.calls.length;
    for(const scale of [1.01,1.02,1.03]){test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale}));act(()=>vi.advanceTimersByTime(50));}
    expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);expect(test.container.querySelector<HTMLElement>('.reader-pages')!.style.zoom).toBe('1.03');
-   act(()=>vi.advanceTimersByTime(150));expect(test.onLayoutRequest).toHaveBeenCalledTimes(count+1);expect(test.onLayoutRequest.mock.calls.at(-1)![0].scale).toBe(1.03);
+   act(()=>vi.advanceTimersByTime(150));expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);expect(test.onLayoutRequest.mock.calls.at(-1)![0].scale).toBe(1);
   }finally{vi.useRealTimers();}
  });
  it('缩放中的视口偏移同比例保留，程序滚动不会暂停跟随',()=>{

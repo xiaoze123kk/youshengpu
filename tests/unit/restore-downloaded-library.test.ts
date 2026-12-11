@@ -26,3 +26,13 @@ it('开始前与读取中取消均停止恢复',async()=>{
 it('无下载曲谱时不写入，目录读取失败直接上报',async()=>{
  vi.mocked(listLocalScores).mockResolvedValue([]);const repo=store();expect(await run(repo)).toEqual({total:0,failed:[]});expect(repo.save).not.toHaveBeenCalled();vi.mocked(listLocalScores).mockRejectedValue(new Error('目录损坏'));await expect(run(repo)).rejects.toThrow('目录损坏');
 });
+it('已有列表直接用于恢复，全部已保存时不重复扫描仓储',async()=>{
+ vi.mocked(listLocalScores).mockResolvedValue([{id:'abcdefgh',title:'旧谱'}]);const repo=store(),onSaved=vi.fn();
+ await restoreDownloadedLibrary(repo as unknown as ScoreRepository,new AbortController().signal,{existing:[{status:'available',document:{source:{kind:'yopu',sourceId:'abcdefgh'}}}] as any,onSaved});
+ expect(repo.list).not.toHaveBeenCalled();expect(repo.save).not.toHaveBeenCalled();expect(onSaved).not.toHaveBeenCalled();
+});
+it('保存新曲谱后通知刷新，取消与保存失败不发布成功通知',async()=>{
+ vi.mocked(listLocalScores).mockResolvedValue([{id:'12345678',title:'新谱'}]);vi.mocked(readLocalScore).mockResolvedValue({name:'ok',bytes:new Uint8Array([1])});vi.mocked(prepareScore).mockReturnValue({title:'新谱',capabilities:{canRender:true,canPlay:true}} as any);
+ const repo=store(),onSaved=vi.fn();await restoreDownloadedLibrary(repo as unknown as ScoreRepository,new AbortController().signal,{existing:[],onSaved});expect(onSaved).toHaveBeenCalledOnce();
+ onSaved.mockClear();repo.save.mockRejectedValue(new Error('disk'));await restoreDownloadedLibrary(repo as unknown as ScoreRepository,new AbortController().signal,{existing:[],onSaved});expect(onSaved).not.toHaveBeenCalled();
+});

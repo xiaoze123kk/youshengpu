@@ -20,7 +20,7 @@ describe('有谱么和弦图显示适配',()=>{
  it('排版预留尺寸与紧凑图示一致，设置不在会话间共享可变字体表',()=>{
   const settings=chordDiagramResources();
   expect(settings.elementFonts.get('EffectChordNames')).toBe('10px Arial, sans-serif');
-  expect(settings.engravingSettings.chordDiagramStringSpacing).toBe(6);
+  expect(settings.engravingSettings.chordDiagramStringSpacing).toBe(6.9);
   expect(settings.elementFonts).not.toBe(chordDiagramResources().elementFonts);
  });
  it('红色正体名称、紧凑细网格和黑色按弦点，不在网格上方重复品位数字',()=>{
@@ -48,6 +48,24 @@ describe('有谱么和弦图显示适配',()=>{
   expect(diagrams[1].querySelectorAll('.yopu-chord-barre')).toHaveLength(1);
   const before=root.innerHTML;expect(restyleChordDiagrams(root)).toBe(0);expect(root.innerHTML).toBe(before);
  });
+ it('开放式 D/F# 用独立按弦点替代大横按，保留原品位和空弦',()=>{
+  const root=host(engineChord('D/F#',[2,0,0,2,3,2],1,[2]));
+  expect(restyleChordDiagrams(root)).toBe(1);
+  expect(root.querySelectorAll('.yopu-chord-barre')).toHaveLength(0);
+  const dots=[...root.querySelectorAll('.yopu-chord-dot')].map(e=>[Number(e.getAttribute('cx')),Number(e.getAttribute('cy'))]);
+  expect(dots).toHaveLength(4);
+  for(const [i,[x,y]] of [[0,10.5],[16.8,10.5],[22.4,17.5],[28,10.5]].entries()){
+   expect(dots[i][0]).toBeCloseTo(x);expect(dots[i][1]).toBeCloseTo(y);
+  }
+  expect([...root.querySelectorAll('.yopu-chord-open')].map(e=>Number(e.getAttribute('cx')))).toEqual([5.6,11.2]);
+  expect(root.querySelectorAll('svg > rect')).toHaveLength(0);
+ });
+ it('D/F# 的其他指法与其他和弦保留源横按，不按名称统一替换',()=>{
+  for(const [name,strings] of [['D/F#',[2,4,4,2,3,2]],['其他和弦',[2,0,0,2,3,2]]] as const){
+   const root=host(engineChord(name,[...strings],1,[2]));
+   expect(restyleChordDiagrams(root)).toBe(1);expect(root.querySelectorAll('.yopu-chord-barre')).toHaveLength(1);
+  }
+ });
  it('谱面缩放产生的 SVG 变换组保留，组内图示仍采用统一样式',()=>{
   const root=host(`<g transform="scale(1.25)">${engineChord('G',[3,2,0,0,0,3])}</g>`);
   expect(restyleChordDiagrams(root)).toBe(1);
@@ -62,7 +80,7 @@ describe('有谱么和弦图显示适配',()=>{
   (root.querySelector('svg > text') as SVGTextElement).style.fontSize=`${10*scale}px`;
   expect(restyleChordDiagrams(root,scale)).toBe(1);
   expect(root.querySelector('.yopu-chord-name')?.getAttribute('font-size')).toBe(String(13*scale));
-  expect(root.querySelector('.yopu-chord > g')?.getAttribute('transform')).toContain(`scale(${scale})`);
+  expect(root.querySelector('.yopu-chord > g')?.getAttribute('transform')).toContain(`scale(${scale*1.15})`);
   expect(root.querySelectorAll('.yopu-chord-barre')).toHaveLength(1);
  });
  it('只修改完整和弦图，不误改相同名称的歌词、音符、空分片或未知引擎结构',()=>{

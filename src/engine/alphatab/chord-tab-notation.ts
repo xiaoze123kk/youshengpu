@@ -34,7 +34,8 @@ export class ChordTabNotation {
         const note=lookup.getNoteAtPos(beat,rect.left+rect.width/2-origin.left,rect.top+rect.height/2-origin.top);
         const label=note?labels.get(note.id):undefined;if(!label)continue;
         element.dataset.tabSymbol=label.symbol;element.dataset.originalFret=String(label.note.fret);element.dataset.noteId=String(label.note.id);
-        if(label.symbol==='X'){
+        if(label.symbol===''){element.textContent='';element.classList.add('strummed-chord-tone');}
+        else if(label.symbol==='X'){
           element.textContent=label.note.isGhost?'(X)':'X';
           element.classList.add('chord-tone');element.setAttribute('aria-label',`${label.chord} 和弦内音，第 ${label.note.string} 弦，原品格 ${label.note.fret}`);
         }

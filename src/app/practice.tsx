@@ -1,14 +1,21 @@
 import React,{useEffect,useRef,useState,useMemo,useReducer} from 'react';
 import {createRoot} from 'react-dom/client';
+import {createPortal} from 'react-dom';
 import {isTauri} from '@tauri-apps/api/core';
-import {AudioLines,BookOpen,FolderOpen,Link,LoaderCircle,Play,Pause,X,SlidersHorizontal,Music2} from 'lucide-react';
+import {AudioLines,BookOpen,FolderOpen,Link,LoaderCircle,Play,Pause,X,SlidersHorizontal,Music2,ArrowDown} from 'lucide-react';
 import type {ImportState,ScoreDocument,LayoutSnapshot} from '../core/contracts';
 import {ScoreRepository,type LibraryEntry} from '../storage/score-repository';
+import {LibraryCache} from '../storage/library-cache';
+import {LibraryCatalog} from '../application/library-catalog';
+import type {LibraryScore} from '../core/library';
+import {describeLibraryScore,renderScorePreview} from '../engine/alphatab/score-preview';
+import {LibraryView} from '../ui/LibraryView';
 import {ImportCoordinator} from '../application/import-coordinator';
 import {restoreDownloadedLibrary} from '../application/restore-downloaded-library';
 import {LayoutReadiness} from '../application/layout-readiness';
 import {readingFollow,initialReadingFollow} from '../application/reading-follow';
 import {createBrowserStorageGateway} from '../platform/browser-storage';
+import {clearLegacyBrowserResources} from '../platform/browser-resources';
 import {createAtomicStorageGateway} from '../platform/atomic-storage';
 import {createSourceGateway} from '../platform/source-import';
 import {createFileGateway} from '../platform/file-gateway';
@@ -17,6 +24,7 @@ import {prepareScore,type PreparedScore} from '../engine/alphatab/prepare-score'
 import {ReaderView,type ReaderViewHandle,type ReaderPageInfo} from '../reader/ReaderView';
 import {SerialLayoutScheduler,type ReaderLayoutRequest,type ReaderMode} from '../reader/layout-scheduler';
 import {paginateSystems} from '../reader/pagination';
+import type {ReaderHit} from '../reader/layout';
 import {ScoreScaleControl} from '../ui/ScoreScaleControl';
 import './practice.css';
 
@@ -28,17 +36,58 @@ function PracticeApp(){
  const files=useRef(createFileGateway()),repository=useRef<ScoreRepository|null>(null);
  const reader=useRef<ReaderViewHandle>(null),scheduler=useRef<SerialLayoutScheduler|null>(null),requests=useRef(new Map<number,ReaderLayoutRequest>());
  const [layout,setLayout]=useState<LayoutSnapshot|null>(null),[layoutError,setLayoutError]=useState<string|null>(null),[requested,setRequested]=useState<ReaderLayoutRequest|null>(null);
+ const [layoutGeneration,setLayoutGeneration]=useState(0);
  const [mode,setMode]=useState<ReaderMode>('single'),[scale,setScale]=useState(1),[scaleAdjusting,setScaleAdjusting]=useState(false),[pageInfo,setPageInfo]=useState<ReaderPageInfo>({pageCount:0,visiblePages:[],columns:1,canPrevious:false,canNext:false,preparing:false,notice:null});
- const [state,setState]=useState<EngineState>({sessionId:null,ready:false,playing:false,position:null,speed:1});
+ const [state,setState]=useState<EngineState>({sessionId:null,ready:false,playing:false,position:null,speed:1,transport:'audible',finished:false});
  const [follow,dispatchFollow]=useReducer(readingFollow,initialReadingFollow);
  const [importing,setImporting]=useState<ImportState|null>(null),[document,setDocument]=useState<ScoreDocument|null>(null);
- const [library,setLibrary]=useState<LibraryEntry[]>([]),[selected,setSelected]=useState(''),[url,setUrl]=useState('https://yopu.co/view/6PMV0bzp');
+ const [library,setLibrary]=useState<LibraryEntry[]>([]),[url,setUrl]=useState('https://yopu.co/view/6PMV0bzp');
+ const catalog=useRef<LibraryCatalog|null>(null),indexController=useRef<AbortController|null>(null),refreshRevision=useRef(0),openingOrigin=useRef<'library'|'reader'>('library');
+ const [view,setView]=useState<'library'|'reader'>(isTauri()?'reader':'library'),[scores,setScores]=useState<LibraryScore[]>([]),[libraryLoading,setLibraryLoading]=useState(true),[indexing,setIndexing]=useState(false);
  const [panel,setPanel]=useState(true);
+ const [autoScrolling,setAutoScrolling]=useState(false),[scrollSpeed,setScrollSpeed]=useState(15);
+ const [scrollModes,setScrollModes]=useState<Record<string,'singAlong'|'free'>>({}),[started,setStarted]=useState<Record<string,boolean>>({});
+ const scrollMode=state.sessionId?scrollModes[state.sessionId]??'singAlong':'singAlong';
+ const singRunning=state.transport==='singAlong'&&state.playing;
+ const singLabel=singRunning?'暂停跟谱':state.finished?'开始跟谱':follow.mode==='freeReading'&&started[state.sessionId??'']?'回到暂停处继续':started[state.sessionId??'']?'继续跟谱':'开始跟谱';
+ const [seekChoice,setSeekChoice]=useState<{hit:ReaderHit;occurrences:number[]}|null>(null);
+ function pauseSing(){if(engine.current?.snapshot()?.transport==='singAlong')engine.current.pause();}
+ function stopReadingMotion(){setAutoScrolling(false);pauseSing();}
+ function manualNavigation(){stopReadingMotion();dispatchFollow({type:'manual',sessionId:state.sessionId});}
+ function changeScrollMode(value:'singAlong'|'free'){stopReadingMotion();setSeekChoice(null);if(state.sessionId)setScrollModes(values=>({...values,[state.sessionId!]:value}));}
+ function toggleSing(){
+  if(singRunning){engine.current?.pause();return;}
+  setAutoScrolling(false);setSeekChoice(null);if(state.sessionId)setStarted(values=>({...values,[state.sessionId!]:true}));
+  reader.current?.returnToPosition();dispatchFollow({type:'return',sessionId:state.sessionId});engine.current?.startSingAlong();
+ }
+ function seekAt(hit:ReaderHit,occurrenceIndex:number){
+  if(hit.sessionId!==state.sessionId||hit.revision!==layout?.revision||busy)return;
+  stopReadingMotion();engine.current?.pause();dispatchFollow({type:'seek',sessionId:state.sessionId});engine.current?.seekBeat(hit.beatId,occurrenceIndex);setSeekChoice(null);
+  if(state.sessionId)setStarted(values=>({...values,[state.sessionId!]:true}));
+ }
+ function chooseBeat(hit:ReaderHit){
+  if(hit.sessionId!==state.sessionId||hit.revision!==layout?.revision||busy)return;
+  stopReadingMotion();engine.current?.pause();const occurrences=engine.current?.performances(hit.barIndex).map(step=>step.occurrenceIndex)??[];
+  if(occurrences.length>1)setSeekChoice({hit,occurrences});else seekAt(hit,occurrences[0]??0);
+ }
+ useEffect(()=>{
+  const visibility=()=>{if(window.document.hidden)pauseSing();};window.document.addEventListener('visibilitychange',visibility);
+  return()=>window.document.removeEventListener('visibilitychange',visibility);
+ },[]);
+ useEffect(()=>{setSeekChoice(null);},[state.sessionId,layout?.revision]);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[closing,setClosing]=useState(false);
  const busy=closing||Boolean(importing&&!['ready','failed','cancelled'].includes(importing.phase));
- const refresh=async()=>{if(repository.current){const entries=await repository.current.list();setLibrary(entries);setSelected(current=>entries.some(entry=>entry.id===current)?current:entries.find(entry=>entry.status==='available')?.id??'');}};
+ useEffect(()=>{setAutoScrolling(false);},[view,state.sessionId,busy]);
+ const refresh=async()=>{
+  if(!repository.current||!catalog.current)return;
+  const revision=++refreshRevision.current;indexController.current?.abort();const controller=new AbortController();indexController.current=controller;setIndexing(true);
+  try{const entries=await repository.current.list();if(controller.signal.aborted)return;setLibrary(entries);await catalog.current.index(entries,controller.signal,values=>{if(!controller.signal.aborted)setScores(values);});return entries;}
+  catch(error){if(!controller.signal.aborted)throw error;}
+  finally{if(revision===refreshRevision.current)setIndexing(false);}
+ };
  useEffect(()=>{
   let alive=true;
+  if(!isTauri())void clearLegacyBrowserResources().catch(()=>{});
   let session:string|null=null;
   const gate=new LayoutReadiness();
   const player=new PracticeEngine(host.current!,measure.current!,value=>{if(!alive)return;if(value.sessionId!==session){scheduler.current?.cancel();session=value.sessionId;setLayoutError(null);if(!session)setLayout(null);}dispatchFollow({type:'session',sessionId:value.sessionId});setState(value);},snapshot=>{if(alive&&snapshot.revision===0)setLayout(snapshot);},message=>{if(alive)setError(message);});engine.current=player;
@@ -47,49 +96,58 @@ function PracticeApp(){
    layouts.cancel();const readerReady=gate.begin(sessionId,signal);
    try{await Promise.all([start(),readerReady]);}catch(reason){gate.cancel();layouts.cancel();player.cancel();throw reason;}
   };
-  const store=new ScoreRepository((isTauri()?createAtomicStorageGateway():createBrowserStorageGateway()),{parserVersion:'alphatab-1.9.0-yopu-1'});repository.current=store;
+  const storage=isTauri()?createAtomicStorageGateway():createBrowserStorageGateway();
+  const store=new ScoreRepository(storage,{parserVersion:'alphatab-1.9.0-yopu-1'});repository.current=store;
+  catalog.current=new LibraryCatalog(store,new LibraryCache(storage),describeLibraryScore,renderScorePreview);
   const coordinator=new ImportCoordinator<PreparedScore,EngineSnapshot>({repository:store,files:files.current,sources:createSourceGateway({onNotice:message=>{if(alive)setNotice(message);}}),
-   hooks:{prepare:async(bytes,name,metadata,signal)=>{if(signal.aborted)throw new Error('已取消');return prepareScore(bytes,name,metadata);},snapshot:()=>player.snapshot(),activate:(prepared,sessionId,signal,phase)=>{setMode('single');return withLayout(sessionId,signal,()=>player.activate(prepared,sessionId,signal,phase));},restore:(snapshot,signal)=>withLayout(snapshot.sessionId,signal,()=>player.restore(snapshot,signal)),cancel:()=>{gate.cancel();layouts.cancel();player.cancel();}},
-   publish:change=>{if(!alive)return;setImporting(change);setError(change.error??'');if(change.phase==='ready'){setDocument(change.document??null);setSelected(change.document?.id??'');setNotice('');}if(['ready','failed','cancelled'].includes(change.phase))void refresh().catch(e=>setError(String(e)));},
+   hooks:{prepare:async(bytes,name,metadata,signal)=>{if(signal.aborted)throw new Error('已取消');return prepareScore(bytes,name,metadata);},snapshot:()=>player.snapshot(),activate:(prepared,sessionId,signal,phase)=>{setView('reader');setMode('single');return withLayout(sessionId,signal,()=>player.activate(prepared,sessionId,signal,phase));},restore:(snapshot,signal)=>{setLayoutGeneration(value=>value+1);return withLayout(snapshot.sessionId,signal,()=>player.restore(snapshot,signal));},cancel:()=>{gate.cancel();layouts.cancel();player.cancel();}},
+   publish:change=>{if(!alive)return;setImporting(change);setError(change.error??'');if(change.phase==='ready'){setDocument(change.document??null);setView('reader');setNotice('');}if(change.phase==='failed'||change.phase==='cancelled')setView(openingOrigin.current);if(['ready','failed','cancelled'].includes(change.phase))void refresh().catch(e=>setError(String(e)));},
   });flow.current=coordinator;
   const libraryController=new AbortController();
   void store.recover().then(async report=>{
+
    if(!alive)return;
    if(report.failedStaging.length)setNotice('部分未提交暂存文件未能清理，正式曲库仍可使用');
+   const existing=await refresh();if(alive&&existing?.length)setLibraryLoading(false);
+   let changed=false;
    if(!isTauri()){
-    try{const restored=await restoreDownloadedLibrary(store,libraryController.signal);if(alive&&restored.failed.length)setNotice(`${restored.failed.length} 首已有曲谱未能恢复：${restored.failed.join('、')}`);}
+    try{const restored=await restoreDownloadedLibrary(store,libraryController.signal,{existing,onSaved:()=>{changed=true;}});if(alive&&restored.failed.length)setNotice(`${restored.failed.length} 首已有曲谱未能恢复：${restored.failed.join('、')}`);}
     catch{if(alive)setNotice('已有下载目录暂不可用，已保存的曲库仍可打开。');}
    }
-   if(alive)await refresh();
-  }).catch(e=>{if(alive)setError(String(e));});
+   if(alive&&changed)await refresh();
+  }).catch(e=>{if(alive)setError(String(e));}).finally(()=>{if(alive)setLibraryLoading(false);});
 
-  return()=>{alive=false;libraryController.abort();coordinator.dispose();gate.dispose();layouts.dispose();player.dispose();flow.current=null;engine.current=null;scheduler.current=null;};
+  return()=>{alive=false;libraryController.abort();indexController.current?.abort();refreshRevision.current++;coordinator.dispose();gate.dispose();layouts.dispose();player.dispose();flow.current=null;engine.current=null;scheduler.current=null;catalog.current=null;};
  },[]);
- function chooseFile(file:File|undefined){if(!file)return;setNotice('');setError('');engine.current?.pause();try{files.current.offer(file);void flow.current?.importFile();}catch(e){setError(e instanceof Error?e.message:String(e));}}
+ function chooseFile(file:File|undefined){if(!file)return;openingOrigin.current=view;setNotice('');setError('');engine.current?.pause();try{files.current.offer(file);void flow.current?.importFile();}catch(e){setError(e instanceof Error?e.message:String(e));}}
+ function openSaved(id:string){if(busy)return;openingOrigin.current=view;engine.current?.pause();setNotice('');setError('');void flow.current?.openSaved(id);}
+ function showLibrary(){if(busy)return;engine.current?.pause();setView('library');}
  async function closeScore(){setClosing(true);flow.current?.cancel();/* pending activation must finish restoring before close */
-  await flow.current?.whenIdle();scheduler.current?.cancel();engine.current?.close();setDocument(null);setImporting(null);setError('');setNotice('');setClosing(false);
+  await flow.current?.whenIdle();scheduler.current?.cancel();engine.current?.close();setDocument(null);setImporting(null);setError('');setNotice('');setClosing(false);setView('library');
  }
- function requestLayout(request:ReaderLayoutRequest){requests.current.set(request.revision,request);setRequested(request);setLayoutError(null);scheduler.current?.request(request);}
+ function requestLayout(request:ReaderLayoutRequest){pauseSing();requests.current.set(request.revision,request);setRequested(request);setLayoutError(null);scheduler.current?.request(request);}
  const readerDiagnostics=useMemo(()=>({layout:layout?{sessionId:layout.sessionId,revision:layout.revision,width:layout.width,height:layout.height,systems:layout.systems,beatsCount:layout.beats.length,fragmentsCount:layout.fragments.length}:null,pages:layout?paginateSystems(layout.systems,requests.current.get(layout.revision)?.height??600,layout.height,pageInfo.columns):[],pageInfo,requestedRevision:requested?.revision??null,modelBarIndices:engine.current?.snapshot()?.prepared.score.masterBars.map(bar=>bar.index)??[]}),[layout,pageInfo,requested]);
- return <div className="practice-app" data-playing={state.playing}>
-  <nav className="practice-rail" aria-label="主导航"><a className="rail-brand" href="/" aria-label="有声谱首页"><AudioLines size={25}/></a><button className="rail-button" aria-label="我的曲谱" aria-pressed={panel} onClick={()=>setPanel(value=>!value)}><BookOpen size={21}/><span>曲库</span></button><button className="rail-button" aria-label="阅读设置" onClick={()=>{setPanel(true);window.document.getElementById('reading-settings')?.scrollIntoView({block:'nearest'});}}><SlidersHorizontal size={21}/><span>设置</span></button><span className="rail-caption">有声谱</span></nav>
-  <div className="practice-workspace" data-panel-open={panel}><div className="score-column">
-  <header className={`practice-header ${document?'is-reading':''}`}><div className="practice-title">{document?<h1>{document.title}</h1>:<><a className="practice-brand" href="/">有声谱</a><span>吉他练习室</span></>}<div className="compact-playback" role="group" aria-label="播放控制"><output aria-label="播放时间">{clock(state.position?.milliseconds||0)} / {clock(state.position?.duration||0)}</output><button className="action play" disabled={!state.ready||busy} onClick={()=>state.playing?engine.current?.pause():engine.current?.play()} aria-label={state.playing?'暂停':'播放'} title={state.playing?'暂停':'播放'}>{state.playing?<Pause size={17} fill="currentColor"/>:<Play size={17} fill="currentColor"/>}</button></div></div><div className="score-actions">{document&&<><div className="reading-mode-buttons" role="group" aria-label="阅读方式快捷切换"><button className="action small" aria-pressed={mode==='single'||mode==='auto'&&pageInfo.columns===1} disabled={busy} onClick={()=>setMode('single')}>单页</button><button className="action small" aria-pressed={mode==='double'||mode==='auto'&&pageInfo.columns===2} disabled={busy} onClick={()=>setMode('double')}>双页</button></div>{follow.mode==='freeReading'&&<div className="follow-control" role="status"><span>已暂停跟随</span><button className="action quiet small" disabled={busy||pageInfo.preparing} onClick={()=>{dispatchFollow({type:'return',sessionId:state.sessionId});reader.current?.returnToPosition();}}>回到播放处</button></div>}</>}<button className="action quiet small" aria-expanded={panel} aria-label={panel?'收起侧栏':'曲库与设置'} title={panel?'收起侧栏':'曲库与设置'} onClick={()=>setPanel(value=>!value)}><BookOpen size={16}/><span className="header-action-label">{panel?'收起侧栏':'曲库与设置'}</span></button>{document&&<button className="action quiet small close-score" aria-label="关闭曲谱" title="关闭曲谱" disabled={busy} onClick={()=>void closeScore()}><X size={17}/></button>}</div></header>
+ return <div className="practice-app" data-playing={state.playing} data-view={view}>
+  <input hidden id="score-file-input" className="score-file-input" aria-label="导入本地曲谱文件" type="file" accept=".gp,.gp5,.gp3,.gp4,.gpx,.json" disabled={busy} onChange={event=>{chooseFile(event.target.files?.[0]);event.target.value='';}}/>
+  <div ref={host} className="practice-engine practice-engine-projected"/><div ref={measure} className="practice-measure"/>
+  <nav className="practice-rail" aria-label="主导航"><a className="rail-brand" href="/" aria-label="有声谱首页"><AudioLines size={25}/></a><button className="rail-button" aria-label="我的曲谱" aria-pressed={view==='library'} disabled={busy} onClick={showLibrary}><BookOpen size={21}/><span>我的曲谱</span></button><button className="rail-button" aria-label="阅读设置" disabled={!document||busy} onClick={()=>{setView('reader');setPanel(true);requestAnimationFrame(()=>window.document.getElementById('reading-settings')?.scrollIntoView({block:'nearest'}));}}><SlidersHorizontal size={21}/><span>设置</span></button><span className="rail-caption">有声谱</span></nav>
+  <LibraryView active={view==='library'} scores={scores} loading={libraryLoading} indexing={indexing} busy={busy} catalog={catalog.current} currentTitle={document?.title} message={error||notice||(busy&&importing?phases[importing.phase]:'')} error={Boolean(error)} onOpen={openSaved} onImport={()=>window.document.getElementById('score-file-input')?.click()} onReturn={()=>setView('reader')} onCancel={()=>flow.current?.cancel()} onRetry={()=>{setError('');setLibraryLoading(true);void refresh().catch(e=>setError(String(e))).finally(()=>setLibraryLoading(false));}}/>
+  <div className="practice-workspace" data-panel-open={panel} hidden={view!=='reader'}><div className="score-column">
+  <header className={`practice-header ${document?'is-reading':''}`}><div className="practice-title">{document?<h1>{document.title}</h1>:<><a className="practice-brand" href="/">有声谱</a><span>吉他练习室</span></>}<div className="compact-playback" role="group" aria-label="播放控制"><output aria-label="播放时间">{clock(state.position?.milliseconds||0)} / {clock(state.position?.duration||0)}</output><button className="action play" disabled={!state.ready||busy} onClick={()=>state.playing&&state.transport==='audible'?engine.current?.pause():engine.current?.play()} aria-label={state.transport==='singAlong'?'播放曲谱':state.playing?'暂停':'播放'} title={state.transport==='singAlong'?'播放曲谱':state.playing?'暂停':'播放'}>{state.playing&&state.transport==='audible'?<Pause size={17} fill="currentColor"/>:<Play size={17} fill="currentColor"/>}</button></div></div><div className="score-actions">{document&&<><div className="reading-mode-buttons" role="group" aria-label="阅读方式快捷切换"><button className="action small" aria-pressed={mode==='single'||mode==='auto'&&pageInfo.columns===1} disabled={busy} onClick={()=>{stopReadingMotion();setMode('single');}}>单页</button><button className="action small" aria-pressed={mode==='double'||mode==='auto'&&pageInfo.columns===2} disabled={busy} onClick={()=>{stopReadingMotion();setMode('double');}}>双页</button></div>{scrollMode==='singAlong'?<button className="action small auto-scroll-button" aria-label={singLabel} aria-pressed={singRunning} disabled={!state.ready||busy||pageInfo.preparing||Boolean(layoutError)||Boolean(seekChoice)} onClick={toggleSing}>{singRunning?<Pause size={15}/>:<Play size={15}/>}<span>{singLabel}</span></button>:<button className="action small auto-scroll-button" aria-label={autoScrolling?'暂停滚动':'自动滚动'} aria-pressed={autoScrolling} disabled={busy||pageInfo.preparing||Boolean(layoutError)} onClick={()=>{if(!autoScrolling)dispatchFollow({type:'manual',sessionId:state.sessionId});setAutoScrolling(value=>!value);}}>{autoScrolling?<Pause size={15}/>:<ArrowDown size={15}/>}<span>{autoScrolling?'暂停滚动':'自动滚动'}</span></button>}<div className="follow-control" role="status" aria-hidden={follow.mode!=='freeReading'}><span>已暂停跟随</span><button className="action quiet small" disabled={busy||pageInfo.preparing} onClick={()=>{setAutoScrolling(false);dispatchFollow({type:'return',sessionId:state.sessionId});reader.current?.returnToPosition();}}>回到播放处</button></div></>}<button className="action quiet small" aria-expanded={panel} aria-label={panel?'收起侧栏':'曲库与设置'} title={panel?'收起侧栏':'曲库与设置'} onClick={()=>setPanel(value=>!value)}><BookOpen size={16}/><span className="header-action-label">{panel?'收起侧栏':'曲库与设置'}</span></button>{document&&<button className="action quiet small close-score" aria-label="关闭曲谱" title="关闭曲谱" disabled={busy} onClick={()=>void closeScore()}><X size={17}/></button>}</div></header>
   {(busy||error||notice)&&<section className={`import-status ${error?'has-error':''}`} role={error?'alert':'status'}>{busy&&<LoaderCircle className="spin" size={16}/>}<span>{error||notice||(importing?phases[importing.phase]:'')}</span>{busy&&<button className="action small" onClick={()=>flow.current?.cancel()}>取消导入</button>}</section>}
   {layoutError&&<div className="import-status has-error" role="alert"><span>{layoutError}</span><button className="action small" onClick={()=>{setLayoutError(null);reader.current?.retryLayout();}}>重新排版</button></div>}
-  <main className="practice-score" aria-busy={busy}><ReaderView ref={reader} continuous sessionId={state.sessionId??''} snapshot={layout} position={state.position} followMode={follow.mode} mode={mode} scale={scale} scaleAdjusting={scaleAdjusting} preparing={busy} layoutError={layoutError} onLayoutRequest={requestLayout} onHit={hit=>{if(hit.sessionId===state.sessionId&&hit.revision===layout?.revision&&!busy){dispatchFollow({type:'seek',sessionId:state.sessionId});engine.current?.seekBeat(hit.beatId);}}} onManualNavigation={()=>dispatchFollow({type:'manual',sessionId:state.sessionId})} onPageInfo={setPageInfo}/>{!state.sessionId&&!busy&&<div className="practice-welcome"><span className="welcome-icon"><Music2 size={38} strokeWidth={1.2}/></span><h2>谱在眼前，音乐在指间</h2><p>打开 Guitar Pro 或有谱么曲谱文件<br/>看清每个和弦，按自己的速度练习。</p><button className="action primary" onClick={()=>window.document.querySelector<HTMLInputElement>('.file-action input')?.click()}><FolderOpen size={17}/>打开本地曲谱</button><span className="welcome-formats">GP · GP3 / 4 / 5 · GPX · 有谱么 JSON</span></div>}<div ref={host} className="practice-engine practice-engine-projected"/></main><div ref={measure} className="practice-measure"/>
+  {seekChoice&&createPortal(<div className="occurrence-backdrop" onClick={()=>setSeekChoice(null)}><section className="occurrence-dialog" role="dialog" aria-modal="true" aria-label="选择演奏轮次" onClick={event=>event.stopPropagation()} onKeyDown={event=>{if(event.key==='Escape')setSeekChoice(null);if(event.key==='Tab'){const buttons=Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button')),first=buttons[0],last=buttons.at(-1);if(event.shiftKey&&window.document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&window.document.activeElement===last){event.preventDefault();first?.focus();}}}}><h2>从第 {seekChoice.hit.barIndex+1} 小节的哪一遍开始？</h2><p>选好后暂停在对应位置，点击继续跟谱。</p><div>{seekChoice.occurrences.map((occurrence,index)=><button className="action" autoFocus={index===0} key={occurrence} onClick={()=>seekAt(seekChoice.hit,occurrence)}>第 {occurrence+1} 遍</button>)}</div><button className="action quiet" onClick={()=>setSeekChoice(null)}>取消</button></section></div>,window.document.body)}
+  <main className="practice-score" aria-busy={busy}><ReaderView ref={reader} layoutGeneration={layoutGeneration} autoScroll={autoScrolling&&view==='reader'} autoScrollSpeed={scrollSpeed} lineFollow={scrollMode==='singAlong'&&state.transport==='singAlong'} onAutoScrollStop={()=>setAutoScrolling(false)} continuous sessionId={state.sessionId??''} snapshot={layout} position={state.position} followMode={follow.mode} mode={mode} scale={scale} scaleAdjusting={scaleAdjusting} preparing={busy} layoutError={layoutError} onLayoutRequest={requestLayout} onHit={chooseBeat} onInteractionStart={stopReadingMotion} onManualNavigation={manualNavigation} onPageInfo={setPageInfo}/>{!state.sessionId&&!busy&&<div className="practice-welcome"><span className="welcome-icon"><Music2 size={38} strokeWidth={1.2}/></span><h2>谱在眼前，音乐在指间</h2><p>打开 Guitar Pro 或有谱么曲谱文件<br/>看清每个和弦，按自己的速度练习。</p><button className="action primary" onClick={()=>window.document.getElementById('score-file-input')?.click()}><FolderOpen size={17}/>打开本地曲谱</button><span className="welcome-formats">GP · GP3 / 4 / 5 · GPX · 有谱么 JSON</span></div>}</main>
 
   </div><aside className="practice-sidebar" aria-label="曲库与阅读设置" tabIndex={0} hidden={!panel}>
    <section className="sidebar-intro"><span className="sidebar-mark"><AudioLines size={22}/></span><div><h2>我的曲库</h2><p>{isTauri()?'曲谱保存在这台电脑':'本地 SQLite 曲库'}</p></div></section>
    <section className="sidebar-section"><h2><FolderOpen size={16}/>添加曲谱</h2>  <section className="import-tools" aria-label="导入曲谱">
-   <label className={`action primary file-action ${busy?'disabled':''}`}><FolderOpen size={18}/>导入本地文件<input aria-label="导入本地曲谱文件" type="file" accept=".gp,.gp5,.gp3,.gp4,.gpx,.json" disabled={busy} onChange={event=>{chooseFile(event.target.files?.[0]);event.target.value='';}}/></label>
-   <form className="source-form" onSubmit={event=>{event.preventDefault();engine.current?.pause();setNotice('请在独立来源窗口正常打开目标曲谱；如需登录，请在该窗口完成。');void flow.current?.importYopu(url);}}><Link size={17}/><input aria-label="有谱么单首曲谱链接" value={url} onChange={event=>setUrl(event.target.value)} disabled={busy} placeholder="粘贴有谱么单首链接"/><button className="action quiet" disabled={busy||!isTauri()}>从有谱么导入</button></form>
+   <label htmlFor="score-file-input" className={`action primary file-action ${busy?'disabled':''}`}><FolderOpen size={18}/>导入本地文件</label>
+   <form className="source-form" onSubmit={event=>{event.preventDefault();openingOrigin.current=view;engine.current?.pause();setNotice('请在独立来源窗口正常打开目标曲谱；如需登录，请在该窗口完成。');void flow.current?.importYopu(url);}}><Link size={17}/><input aria-label="有谱么单首曲谱链接" value={url} onChange={event=>setUrl(event.target.value)} disabled={busy} placeholder="粘贴有谱么单首链接"/><button className="action quiet" disabled={busy||!isTauri()}>从有谱么导入</button></form>
   </section>
 <p className="sidebar-hint">{isTauri()?'粘贴有谱么链接，或选择本地曲谱。':'Web 端可导入本地文件。有谱么链接抓取暂需桌面端，已下载的 JSON 文件可直接导入。'}</p></section>
-   <section className="sidebar-section"><h2><BookOpen size={16}/>已保存</h2>  <section className="library-tools"><BookOpen size={18}/><label htmlFor="local-scores">我的曲谱</label><select id="local-scores" aria-label="本机已保存曲谱" value={selected} onChange={event=>setSelected(event.target.value)} disabled={busy||!library.length}><option value="">选择已保存曲谱</option>{library.map(entry=><option key={entry.id} value={entry.id} disabled={entry.status==='unavailable'}>{entry.status==='available'?entry.document.title:`不可用 · ${entry.id.slice(0,11)} · ${entry.reason}`}</option>)}</select><button className="action quiet" disabled={busy||!selected} onClick={()=>{engine.current?.pause();setNotice('');void flow.current?.openSaved(selected);}}>打开曲谱</button><span className="library-total">{library.filter(entry=>entry.status==='available').length} 首可用</span></section>
-</section>
-   <section className="sidebar-section"><h2><Music2 size={16}/>播放设置</h2><div className="playback-settings"><label className="speed-control">速度<select aria-label="播放速度" value={state.speed} disabled={!state.ready||busy} onChange={event=>engine.current?.speed(Number(event.target.value))}>{[.5,.75,1,1.25,1.5,2].map(speed=><option key={speed} value={speed}>{speed*100}%</option>)}</select></label><div className="practice-progress"><input aria-label="播放进度" type="range" min="0" max={state.position?.duration||1} value={Math.min(state.position?.milliseconds||0,state.position?.duration||1)} disabled={!state.ready||busy} onInput={event=>{dispatchFollow({type:'seek',sessionId:state.sessionId});engine.current?.seekTime(Number(event.currentTarget.value));}}/><output><span>{clock(state.position?.milliseconds||0)}</span><span>{clock(state.position?.duration||0)}</span></output></div><div className="playback-position"><b>{state.playing?'正在播放':document?'已暂停':'等待曲谱'}</b><span>{state.position?`第 ${state.position.barIndex+1} 小节`:'尚未播放'}</span></div></div></section>
-   <section className="sidebar-section" id="reading-settings"><h2><SlidersHorizontal size={16}/>阅读设置</h2>  <nav className="reading-tools" aria-label="曲谱阅读设置"><label>阅读方式<select aria-label="阅读方式" value={mode} onChange={event=>setMode(event.target.value as ReaderMode)}><option value="auto">自动单双页</option><option value="single">单页</option><option value="double">双页</option></select></label><ScoreScaleControl value={scale} disabled={busy} onChange={setScale} onAdjustingChange={setScaleAdjusting}/><div className="page-controls"><button className="action quiet small" aria-label="上一页" disabled={!pageInfo.canPrevious||busy} onClick={()=>reader.current?.turn(-1)}>上一页</button><output aria-label="当前页码">{pageInfo.pageCount?`${pageInfo.visiblePages.map(page=>page+1).join('—')} / ${pageInfo.pageCount}`:'尚未打开'}</output><button className="action quiet small" aria-label="下一页" disabled={!pageInfo.canNext||busy} onClick={()=>reader.current?.turn(1)}>下一页</button></div></nav>
+   <section className="sidebar-section"><h2><Music2 size={16}/>播放设置</h2><div className="playback-settings"><label className="speed-control">{scrollMode==='singAlong'?'演奏速度':'播放速度'}{scrollMode==='singAlong'?<><input aria-label="演奏速度" type="range" min="25" max="200" step="5" value={Math.round(state.speed*100)} disabled={!state.ready||busy} onInput={event=>engine.current?.speed(Number(event.currentTarget.value)/100)}/><output>{Math.round(state.speed*100)}%</output></>:<select aria-label="播放速度" value={state.speed} disabled={!state.ready||busy} onChange={event=>engine.current?.speed(Number(event.target.value))}>{[.5,.75,1,1.25,1.5,2].map(speed=><option key={speed} value={speed}>{speed*100}%</option>)}</select>}</label><div className="practice-progress"><input aria-label="播放进度" type="range" min="0" max={state.position?.duration||1} value={Math.min(state.position?.milliseconds||0,state.position?.duration||1)} disabled={!state.ready||busy} onInput={event=>{stopReadingMotion();engine.current?.pause();dispatchFollow({type:'seek',sessionId:state.sessionId});engine.current?.seekTime(Number(event.currentTarget.value));}}/><output><span>{clock(state.position?.milliseconds||0)}</span><span>{clock(state.position?.duration||0)}</span></output></div><div className="playback-position"><b>{state.transport==='singAlong'?(state.finished?'跟谱已结束':state.playing?'跟谱中':'跟谱已暂停'):state.playing?'正在播放':document?'已暂停':'等待曲谱'}</b><span>{state.position?`第 ${state.position.barIndex+1} 小节 · 本小节第 ${state.position.occurrenceIndex+1} 遍`:'尚未播放'}</span></div></div></section>
+   <section className="sidebar-section" id="reading-settings"><h2><SlidersHorizontal size={16}/>阅读设置</h2>  <nav className="reading-tools" aria-label="曲谱阅读设置"><label>滚动方式<select aria-label="滚动方式" value={scrollMode} disabled={busy} onChange={event=>changeScrollMode(event.target.value as 'singAlong'|'free')}><option value="singAlong">弹唱跟谱</option><option value="free">自由滚动</option></select></label><label>阅读方式<select aria-label="阅读方式" value={mode} onChange={event=>{stopReadingMotion();setMode(event.target.value as ReaderMode);}}><option value="auto">自动单双页</option><option value="single">单页</option><option value="double">双页</option></select></label><ScoreScaleControl value={scale} disabled={busy} onChange={value=>{stopReadingMotion();setScale(value);}} onAdjustingChange={setScaleAdjusting}/>{scrollMode==='free'&&<div className="auto-scroll-settings"><label htmlFor="auto-scroll-speed"><span>自动滚动速度</span><output aria-label="当前自动滚动速度">{scrollSpeed} 像素/秒</output></label><input id="auto-scroll-speed" aria-label="自动滚动速度" type="range" min="5" max="80" step="5" value={scrollSpeed} disabled={busy} onInput={event=>setScrollSpeed(Number(event.currentTarget.value))}/><div className="auto-scroll-speed-ends" aria-hidden="true"><span>慢</span><span>快</span></div></div>}<div className="page-controls"><button className="action quiet small" aria-label="上一页" disabled={!pageInfo.canPrevious||busy} onClick={()=>{stopReadingMotion();reader.current?.turn(-1);}}>上一页</button><output aria-label="当前页码">{pageInfo.pageCount?`${pageInfo.visiblePages.map(page=>page+1).join('—')} / ${pageInfo.pageCount}`:'尚未打开'}</output><button className="action quiet small" aria-label="下一页" disabled={!pageInfo.canNext||busy} onClick={()=>{stopReadingMotion();reader.current?.turn(1);}}>下一页</button></div></nav>
 </section>
    <p className="sidebar-footnote">{isTauri()?'保留原始曲谱，随时继续练习。':'曲谱存入此浏览器的 SQLite 数据库。清除网站数据会删除曲库，请保留原始文件。'}</p>
   <details className="practice-diagnostics"><summary>运行信息</summary><pre>{JSON.stringify({document,state,importing,followMode:follow.mode,library:library.map(entry=>({id:entry.id,status:entry.status})),reader:readerDiagnostics,layoutSessionId:layout?.sessionId??null},null,2)}</pre></details>

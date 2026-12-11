@@ -80,9 +80,9 @@ function convertBeat(source:YopuBeat):model.Beat {
   return b;
 }
 
-function convertNote(source:YopuNote):model.Note {
+function convertNote(source:YopuNote,virtual=false):model.Note {
   const f=source.fields,note=new model.Note();const string=n(f,'string'),fret=n(f,'fret');
-  if(!Number.isInteger(string)||string<0||string>5||!Number.isInteger(fret)||fret< -1||fret>36||(fret===-1&&!has(f,32)))throw fail('音符弦号或品位无效');
+  if(!Number.isInteger(string)||string<0||string>5||!Number.isInteger(fret)||(virtual?Math.abs(fret)>127:fret< -1||fret>36||(fret===-1&&!has(f,32))))throw fail('音符弦号或品位无效');
   note.string=string+1;note.fret=fret;note.octave=n(f,'octave');note.tone=n(f,'tone');
   note.accentuated=n(f,'accent');note.harmonicType=n(f,'harmonicType');note.harmonicValue=n(f,'harmonicValue');
   note.bendType=n(f,'bendType');note.bendStyle=n(f,'bendStyle');note.slideInType=n(f,'slideIn');note.slideOutType=n(f,'slideOut');
@@ -139,4 +139,61 @@ function applyYopuLyrics(source:YopuScore,selected:YopuStaff,target:model.Staff)
    tick+=writtenDuration(lyricBeat,bar.masterBar.calculateDuration(false),sourceVoice.beats.length===1);
   }
  }
+}
+
+/** Keep the vocal rhythm as its own display staff. Projecting it onto guitar
+ * beats loses syllable timing and cannot represent the numbered melody.
+ * This score is never passed to the synthesizer or stored in place of source. */
+export function createYopuDisplayScore(source:YopuScore,playback:model.Score):model.Score|undefined {
+ const guitar=source.tracks.flatMap(t=>t.staves).find(s=>s.fields.type===1&&s.tuning.length===6)!;
+ if(guitar.bars.some(b=>b.voices.some(v=>v.beats.some(hasLyrics))))return;
+ const vocal=source.tracks.flatMap(t=>t.staves).find(s=>s!==guitar&&s.fields.type!==3&&s.bars.length===playback.masterBars.length&&s.bars.some(b=>b.voices.some(v=>v.beats.some(hasLyrics))));
+ if(!vocal)return;
+ const voiceIndex=vocal.bars.flatMap(b=>b.voices.map((v,i)=>v.beats.some(hasLyrics)?i:Infinity)).reduce((a,b)=>Math.min(a,b),Infinity);
+ if(!vocal.bars.some(b=>b.voices[voiceIndex]?.beats.some(b=>b.notes.length>0)))return;
+ // The engine JSON round-trip preserves IDs and all guitar notation. Renderer
+ // mutations and vocal duration calculations cannot affect the playback score.
+ const display=model.JsonConverter.jsObjectToScore(model.JsonConverter.scoreToJsObject(playback));
+ display.stylesheet.bracketExtendMode=model.BracketExtendMode.NoBrackets;
+ for(const staff of display.tracks[0].staves)for(const bar of staff.bars)for(const voice of bar.voices)for(const beat of voice.beats)beat.lyrics=[];
+ const staff=new model.Staff();staff.showStandardNotation=false;staff.showTablature=false;staff.showNumbered=true;
+ staff.stringTuning.tunings=[...vocal.tuning].reverse();staff.capo=n(vocal.fields,'capo');
+ staff.transpositionPitch=-n(vocal.fields,'transposition');staff.displayTranspositionPitch=-n(vocal.fields,'displayTransposition');
+ // Yopu's string-based vocal staff uses guitar's octave convention. Written
+ // melody sits one octave above sounding pitch; keep this display-only.
+ if(vocal.tuning.length)staff.displayTranspositionPitch-=12;
+ display.tracks[0].addStaff(staff);
+ for(const [index,sourceBar] of vocal.bars.entries()){
+  const bar=new model.Bar();bar.keySignature=n(source.masterBars[index].fields,'key');bar.keySignatureType=n(source.masterBars[index].fields,'keyType');
+  bar.clef=n(sourceBar.fields,'clef');bar.clefOttava=n(sourceBar.fields,'octave');staff.addBar(bar);
+  const voice=new model.Voice();bar.addVoice(voice);
+  const sourceVoice=sourceBar.voices[voiceIndex];
+  if(!sourceVoice){const empty=new model.Beat();empty.isEmpty=true;empty.duration=model.Duration.Whole;voice.addBeat(empty);continue;}
+  for(const sourceBeat of sourceVoice.beats){
+   const beat=convertBeat(sourceBeat);voice.addBeat(beat);
+   for(const sourceNote of sourceBeat.notes){
+    const fields=sourceNote.fields;
+    if(n(fields,'string')>=0&&vocal.tuning.length){beat.addNote(convertNote(sourceNote,true));}
+    else {
+     const note=new model.Note();note.octave=n(fields,'octave');note.tone=n(fields,'tone');note.isTieDestination=has(fields,32);note.isVisible=!has(fields,8);note.accidentalMode=n(fields,'accidental');beat.addNote(note);
+    }
+   }
+  }
+ }
+ display.finish(new Settings());
+ // Empty lyric slots after a syllable are its melisma. Native numbered
+ // notation draws these display-only arcs alongside explicit source ties.
+ let origin:model.Note|null=null,end:model.Note|null=null;
+ const flush=()=>{
+  if(origin&&end&&origin!==end&&!origin.effectSlurDestination&&!end.effectSlurOrigin){origin.effectSlurDestination=end;end.effectSlurOrigin=origin;}
+  origin=end=null;
+ };
+ for(const bar of staff.bars)for(const beat of bar.voices[0].beats){
+  const note=beat.notes[0];
+  if(!note||beat.lyrics?.some(line=>line.trim())||note.isTieDestination)flush();
+  if(!note)continue;
+  if(beat.lyrics?.some(line=>line.trim()))origin=note;
+  if(origin)end=note;
+ }
+ flush();return display;
 }

@@ -1,9 +1,11 @@
+import {libraryReady,openLibraryScore} from './library-helpers';
 import {test,expect} from '@playwright/test';
 
 test('侧栏和谱面独立滚动，整页不移动且谱面底部无空白',async({page})=>{
- await page.setViewportSize({width:1920,height:870});await page.goto('/');
- await expect(page.getByLabel('本机已保存曲谱').locator('option')).toHaveCount(28,{timeout:30000});
- await page.getByLabel('本机已保存曲谱').selectOption({label:'老街'});await page.getByRole('button',{name:'打开曲谱',exact:true}).click();
+ // The removed saved-score panel no longer overflows at 870px; use a short desktop window to exercise scrolling.
+ await page.setViewportSize({width:1920,height:600});await page.goto('/');
+ await libraryReady(page);
+ await openLibraryScore(page,'老街');
  await expect(page.getByRole('heading',{name:'老街',exact:true})).toBeVisible({timeout:30000});
  await page.getByRole('button',{name:'单页',exact:true}).click();
  await expect(page.locator('.reader-view')).toHaveAttribute('data-reader-preparing','false');
@@ -17,15 +19,15 @@ test('侧栏和谱面独立滚动，整页不移动且谱面底部无空白',asy
  expect(await sidebar.evaluate(e=>e.scrollTop)).toBeGreaterThan(100);
  expect(await region.evaluate(e=>e.scrollTop)).toBe(readerScroll);
  const bounds=await region.boundingBox();
- expect(bounds!.y+bounds!.height,'侧栏滚动不能把谱面底部带离窗口并留下大块空白').toBeGreaterThanOrEqual(850);
+ expect(bounds!.y+bounds!.height,'侧栏滚动不能把谱面底部带离窗口并留下大块空白').toBeGreaterThanOrEqual(580);
  await expect(page.getByRole('heading',{name:'老街',exact:true})).toBeInViewport();
  const before=await region.evaluate(e=>e.scrollTop);
  await region.hover();await page.mouse.wheel(0,420);
  await expect.poll(()=>region.evaluate(e=>e.scrollTop)).toBeGreaterThan(before+100);
- const after=await region.boundingBox();expect(after!.y+after!.height).toBeGreaterThanOrEqual(850);
+ const after=await region.boundingBox();expect(after!.y+after!.height).toBeGreaterThanOrEqual(580);
  await page.getByRole('button',{name:'双页',exact:true}).click();
  await expect(page.locator('.reader-view')).toHaveAttribute('data-reader-preparing','false');
- const double=await region.boundingBox();expect(double!.y+double!.height).toBeGreaterThanOrEqual(850);
+ const double=await region.boundingBox();expect(double!.y+double!.height).toBeGreaterThanOrEqual(580);
  await page.screenshot({path:'artifacts/sidebar-independent-scroll.png'});
 });
 

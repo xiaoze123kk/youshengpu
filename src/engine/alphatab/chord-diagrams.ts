@@ -3,7 +3,7 @@ const ns='http://www.w3.org/2000/svg';
 /** Reserve compact chord space in the engine, so pagination uses the new size too. */
 export function chordDiagramResources(){return {
  elementFonts:new Map([['EffectChordNames' as const,'10px Arial, sans-serif']]),
- engravingSettings:{chordDiagramStringSpacing:6,chordDiagramFretSpacing:7,chordDiagramPaddingX:8,chordDiagramPaddingY:2,chordDiagramLineWidth:.55,chordDiagramFretHeight:.55,chordDiagramNutHeight:.7},
+ engravingSettings:{chordDiagramStringSpacing:6.9,chordDiagramFretSpacing:8.05,chordDiagramPaddingX:8,chordDiagramPaddingY:2,chordDiagramLineWidth:.55,chordDiagramFretHeight:.55,chordDiagramNutHeight:.7},
 };}
 
 function svg(tag:string,attributes:Record<string,string|number>,text?:string):SVGElement {
@@ -60,7 +60,7 @@ function drawDiagram(name:Element,diagram:Diagram,scale:number):SVGElement {
  const x=number(name,'x'),y=number(name,'y'),group=svg('g',{class:'yopu-chord',role:'img','aria-label':`${name.textContent} 和弦指法图`});
  // alphaTab's stylesheet sets an alphabetic baseline; inline style must override it.
  group.append(svg('text',{class:'yopu-chord-name',x,y,fill:'#cd5c5c','font-family':'Arial, sans-serif','font-size':13*scale,'font-style':'normal','font-weight':400,'text-anchor':'middle',style:'dominant-baseline:hanging'},name.textContent!));
- const board=svg('g',{transform:`translate(${x-14*scale} ${y+16*scale}) scale(${scale})`});group.append(board);
+ const board=svg('g',{transform:`translate(${x-14*scale*1.15} ${y+17*scale}) scale(${scale*1.15})`});group.append(board);
  const count=Math.max(4,...diagram.frets),spacing=28/count;
  const grid=svg('g',{class:'yopu-chord-grid',fill:'none',stroke:'#808080','stroke-width':.55});board.append(grid);
  for(let i=0;i<6;i++)grid.append(svg('line',{class:'yopu-chord-string',x1:i*5.6,y1:0,x2:i*5.6,y2:28}));
@@ -71,7 +71,10 @@ function drawDiagram(name:Element,diagram:Diagram,scale:number):SVGElement {
   else if(fret===0)board.append(svg('circle',{class:'yopu-chord-open',cx:x,cy:-3.6,r:1.6,fill:'#fff',stroke:'#202020','stroke-width':.65}));
   else board.append(svg('path',{class:'yopu-chord-muted',d:`M${x-1.8},-5.4 l3.6,3.6 M${x+1.8},-5.4 l-3.6,3.6`,fill:'none',stroke:'#202020','stroke-width':.7}));
  });
- for(const barre of diagram.barres)board.append(svg('line',{class:'yopu-chord-barre',x1:barre.start,y1:barre.fret*spacing,x2:barre.end,y2:barre.fret*spacing,stroke:'#202020','stroke-width':4.6,'stroke-linecap':'round'}));
+ // The user prefers separate fingers for this open D/F# voicing (low to high).
+ // Keep every source fret/open string and the playback model; only omit its barre.
+ const openDFSharp=name.textContent==='D/F#'&&diagram.firstFret===1&&diagram.frets.join(',')==='2,0,0,2,3,2';
+ for(const barre of openDFSharp?[]:diagram.barres)board.append(svg('line',{class:'yopu-chord-barre',x1:barre.start,y1:barre.fret*spacing,x2:barre.end,y2:barre.fret*spacing,stroke:'#202020','stroke-width':4.6,'stroke-linecap':'round'}));
  if(diagram.firstFret>1)board.append(svg('text',{class:'yopu-chord-first-fret',x:-5,y:spacing/2,fill:'#202020','font-family':'Arial, sans-serif','font-size':8,style:'dominant-baseline:middle','text-anchor':'end'},String(diagram.firstFret)));
  return group;
 }

@@ -1,6 +1,7 @@
-import type {model} from '@coderline/alphatab';
+import {model} from '@coderline/alphatab';
 import {getTabSymbol} from '../../core/tab-symbols';
 
+/** Empty symbol omits the chord-tone label on a brush or arpeggio; its arrow remains engine-owned. */
 export interface ChordNoteLabel {symbol:string;chord:string|null;note:model.Note;}
 export function buildChordNoteLabels(score:model.Score,trackIndex:number):Map<number,ChordNoteLabel>{
   const labels=new Map<number,ChordNoteLabel>();
@@ -12,7 +13,9 @@ export function buildChordNoteLabels(score:model.Score,trackIndex:number):Map<nu
       while(index<changes.length&&changes[index].absoluteDisplayStart<=beat.absoluteDisplayStart)chord=changes[index++].chord;
       for(const note of beat.notes){
         if(!note.isVisible||note.isDead||note.harmonicType!==0)continue;
-        labels.set(note.id,{note,symbol:getTabSymbol(note.fret,chord?.strings[staff.tuning.length-note.string]),chord:chord?.name??null});
+        const symbol=getTabSymbol(note.fret,chord?.strings[staff.tuning.length-note.string]);
+        const strummed=beat.brushType===model.BrushType.BrushUp||beat.brushType===model.BrushType.BrushDown||beat.brushType===model.BrushType.ArpeggioUp||beat.brushType===model.BrushType.ArpeggioDown;
+        labels.set(note.id,{note,symbol:symbol==='X'&&strummed?'':symbol,chord:chord?.name??null});
       }
     }
   }

@@ -1,0 +1,74 @@
+import {test,expect,type Page} from '@playwright/test';
+async function open(page:Page,file='artifacts/private-samples/wXmgLLzp.yopu.json'){
+ await page.route('**/src/engine/alphatab/practice-engine.ts*',async route=>{
+  const response=await route.fetch();await route.fulfill({response,body:(await response.text()).replace('measurement.classList.add(', 'window.singEngine=this;window.singInstances=(window.singInstances||0)+1;measurement.classList.add(')});
+ });
+ await page.goto('/');
+ await page.getByLabel('导入本地曲谱文件').setInputFiles(file);
+ await expect(page.getByRole('button',{name:'开始跟谱',exact:true})).toBeEnabled({timeout:30000});
+ await expect(page.getByRole('region',{name:'曲谱阅读区'})).toHaveAttribute('data-reader-preparing','false');
+}
+const diagnostic=(page:Page)=>page.locator('.practice-diagnostics pre').evaluate(node=>JSON.parse(node.textContent!).state);
+test('默认静音跟谱立即开始，手动操作暂停，继续回到音乐位置，返回列表不自动恢复',async({page})=>{
+ await open(page);await expect(page.getByLabel('滚动方式',{exact:true})).toHaveValue('singAlong');
+ await page.getByRole('button',{name:'开始跟谱',exact:true}).click();
+ await expect.poll(async()=>(await diagnostic(page)).position.playbackTick).toBeGreaterThan(100);
+ expect((await diagnostic(page)).transport).toBe('singAlong');
+ expect(await page.evaluate(()=>(window as any).singInstances)).toBe(1);
+ await page.getByLabel('演奏速度',{exact:true}).fill('75');expect((await diagnostic(page)).speed).toBe(.75);
+ const region=page.getByRole('region',{name:'曲谱阅读区'});await region.hover();await page.mouse.wheel(0,500);
+ await expect(page.getByRole('button',{name:'回到暂停处继续',exact:true})).toBeVisible();
+ const paused=(await diagnostic(page)).position.playbackTick;await page.waitForTimeout(200);expect((await diagnostic(page)).position.playbackTick).toBe(paused);
+ await page.getByRole('button',{name:'回到暂停处继续',exact:true}).click();await expect.poll(async()=>(await diagnostic(page)).position.playbackTick).toBeGreaterThan(paused);
+ await page.getByRole('button',{name:'我的曲谱',exact:true}).click();const hidden=(await diagnostic(page)).position.playbackTick;await page.waitForTimeout(200);expect((await diagnostic(page)).position.playbackTick).toBe(hidden);
+ await page.getByRole('button',{name:'返回曲谱',exact:true}).click();expect((await diagnostic(page)).playing).toBe(false);
+ await page.screenshot({path:'artifacts/sing-along/reader.png'});
+});
+test('普通GP跟谱重排和后台暂停，进度与速度保留，新曲谱重置默认',async({page})=>{
+ await open(page,'public/samples/afternoon.gp');
+ await page.getByRole('button',{name:'开始跟谱',exact:true}).click();
+ await expect.poll(async()=>(await diagnostic(page)).position.playbackTick).toBeGreaterThan(100);
+ await page.getByRole('button',{name:'双页',exact:true}).click();
+ await expect(page.getByRole('region',{name:'曲谱阅读区'})).toHaveAttribute('data-reader-preparing','false');
+ expect((await diagnostic(page)).playing).toBe(false);
+ await page.getByRole('button',{name:'继续跟谱',exact:true}).click();
+ await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
+ await expect.poll(async()=>(await diagnostic(page)).playing).toBe(false);
+ const tick=(await diagnostic(page)).position.playbackTick;
+ await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});await page.waitForTimeout(200);
+ expect((await diagnostic(page)).position.playbackTick).toBe(tick);
+ await page.getByLabel('滚动方式',{exact:true}).selectOption('free');
+ await page.getByLabel('播放速度').selectOption('0.75');
+ await page.getByLabel('导入本地曲谱文件').setInputFiles('artifacts/private-samples/wXmgLLzp.yopu.json');
+ await expect(page.getByRole('button',{name:'开始跟谱',exact:true})).toBeEnabled({timeout:30000});
+ await expect(page.getByLabel('滚动方式',{exact:true})).toHaveValue('singAlong');expect((await diagnostic(page)).speed).toBe(1);
+});
+test('真实反复路线、重复小节选遍、自由滚动和有声播放切换',async({page})=>{
+ await open(page);
+ for(const [bar,occurrence,nextBar,nextOccurrence] of [[32,0,9,1],[26,1,33,0],[34,0,35,0]]){
+  await page.evaluate(({bar,occurrence})=>{const engine=(window as any).singEngine,step=engine.performances(bar).find((s:any)=>s.occurrenceIndex===occurrence);engine.pause();engine.seekTick(step.endTick-240);},{bar,occurrence});
+  await page.getByRole('button',{name:/^(开始跟谱|继续跟谱)$/}).click();
+  await expect.poll(async()=>{const s=await diagnostic(page);return [s.position.barIndex,s.position.occurrenceIndex];}).toEqual([nextBar,nextOccurrence]);
+  await page.getByRole('button',{name:'暂停跟谱',exact:true}).click();
+  await expect(page.locator('.reader-current-beat')).toBeInViewport();
+ }
+ await page.getByRole('button',{name:'跳到第 10 小节第 1 拍',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'选择演奏轮次'})).toBeVisible();await page.getByRole('button',{name:'第 2 遍',exact:true}).click();
+ expect((await diagnostic(page)).position).toMatchObject({barIndex:9,occurrenceIndex:1});expect((await diagnostic(page)).playing).toBe(false);
+ await page.getByRole('button',{name:'继续跟谱',exact:true}).click();await page.getByRole('button',{name:'播放曲谱',exact:true}).click();
+ await expect.poll(async()=>(await diagnostic(page)).transport).toBe('audible');await page.getByRole('button',{name:'暂停',exact:true}).click();
+ await page.getByLabel('滚动方式',{exact:true}).selectOption('free');await expect(page.getByLabel('自动滚动速度',{exact:true})).toBeVisible();
+ const tick=(await diagnostic(page)).position.playbackTick;await page.getByRole('button',{name:'自动滚动',exact:true}).click();await page.waitForTimeout(200);expect((await diagnostic(page)).position.playbackTick).toBe(tick);
+});
+test('打开新曲谱激活失败后恢复静音会话、第二遍位置和速度，保持暂停',async({page})=>{
+ await open(page);await page.getByRole('button',{name:'开始跟谱',exact:true}).click();
+ await page.getByRole('button',{name:'暂停跟谱',exact:true}).click();await expect.poll(async()=>(await diagnostic(page)).playing).toBe(false);
+ await page.getByLabel('演奏速度',{exact:true}).fill('75');
+ await page.evaluate(()=>{const e=(window as any).singEngine;e.seekTick(e.performances(9)[1].startTick+120);});
+ await expect.poll(async()=>(await diagnostic(page)).position.occurrenceIndex).toBe(1);const before=await diagnostic(page);
+ await page.evaluate(()=>{const e=(window as any).singEngine,activate=e.activate;e.activate=function(){e.activate=activate;e.cancel();return Promise.reject(new Error('模拟新曲谱激活失败'));};});
+ await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
+ await expect.poll(async()=>{const d=await page.locator('.practice-diagnostics pre').evaluate(n=>JSON.parse(n.textContent!));return d.importing?.phase==='failed'&&d.state.ready;},{timeout:30000}).toBe(true);
+ const restored=await diagnostic(page);expect(restored).toMatchObject({transport:'singAlong',playing:false,speed:.75,sessionId:before.sessionId});
+ expect(restored.position.occurrenceIndex).toBe(1);expect(Math.abs(restored.position.playbackTick-before.position.playbackTick)).toBeLessThanOrEqual(1);
+});
