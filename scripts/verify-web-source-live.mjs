@@ -1,0 +1,19 @@
+import {mkdir,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+process.env.PLAYWRIGHT_BROWSERS_PATH=path.resolve('.cache/ms-playwright');process.env.TEMP=process.env.TMP=path.resolve('.cache/test-temp');await mkdir(process.env.TEMP,{recursive:true});await mkdir('artifacts/web-source',{recursive:true});
+const {chromium}=await import('playwright'),browser=await chromium.launch({headless:true,args:['--mute-audio']}),context=await browser.newContext({viewport:{width:1440,height:900}}),page=await context.newPage();
+const sourceId=process.argv[2]??'6PMV0bzp';if(!/^[A-Za-z0-9]{8}$/.test(sourceId))throw new Error('请传入有效曲谱ID');const errors=[];page.on('pageerror',error=>errors.push(error.message));
+try{
+ await page.route('**/local-library/index.json',route=>route.fulfill({json:[]}));await page.goto('http://127.0.0.1:5173/');await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();await page.getByLabel('有谱么单首曲谱链接').fill(`https://yopu.co/view/${sourceId}`);await page.getByRole('button',{name:'从有谱么导入',exact:true}).click();
+ await page.waitForFunction(()=>document.querySelector('.practice-app')?.getAttribute('data-view')==='reader'||Boolean(document.querySelector('.import-source-actions'))||Boolean(document.querySelector('.import-view .has-error')),{},{timeout:45000});
+ if(await page.locator('.practice-app').getAttribute('data-view')!=='reader'){
+  const message=await page.locator('.import-view .import-feedback').innerText();const report={passed:false,sourceId,kind:'真实Web来源访问，未替换来源API、未使用下载目录',stage:await page.getByRole('button',{name:'打开来源登录窗口',exact:true}).count()?'needs-login':'source-error',message,errors};await writeFile('artifacts/web-source/live-verification.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));if(await page.getByRole('button',{name:'取消导入',exact:true}).count())await page.getByRole('button',{name:'取消导入',exact:true}).click();process.exitCode=2;
+ }else{
+  await page.getByRole('button',{name:'播放',exact:true}).waitFor();await page.waitForFunction(()=>!document.querySelector('button[aria-label="播放"]')?.hasAttribute('disabled'));
+  const state=JSON.parse(await page.locator('.practice-diagnostics pre').textContent()),title=state.document.title;assert.equal(state.document.source.sourceId,sourceId);assert(state.reader.modelBarIndices.length>0);
+  await page.getByRole('button',{name:'播放',exact:true}).click();await page.waitForFunction(()=>JSON.parse(document.querySelector('.practice-diagnostics pre').textContent).state.position?.milliseconds>500);await page.getByRole('button',{name:'暂停',exact:true}).click();
+  await page.reload();await page.locator('.library-view[data-loading=false][data-indexing=false]').waitFor({timeout:60000});await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill(title);await page.getByRole('button',{name:`打开曲谱：${title}`,exact:true}).click();await page.getByRole('heading',{name:title,exact:true,level:1}).waitFor();await page.waitForFunction(expected=>JSON.parse(document.querySelector('.practice-diagnostics pre').textContent).document?.id===expected,state.document.id);const reopened=JSON.parse(await page.locator('.practice-diagnostics pre').textContent());assert.equal(reopened.document.id,state.document.id);
+  await page.screenshot({path:'artifacts/web-source/live-import-reader.png',fullPage:true});const report={passed:true,kind:'真实Web链接导入、来源响应捕获、完整性校验、SQLite保存、播放和刷新重开；来源API与下载目录均未替换',sourceId,title,barCount:state.reader.modelBarIndices.length,savedId:state.document.id,reopenedSameDocument:true,errors};assert.deepEqual(errors,[]);await writeFile('artifacts/web-source/live-verification.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));
+ }
+}finally{await context.close();await browser.close();}

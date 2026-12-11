@@ -1,14 +1,21 @@
 import { defineConfig } from 'vite';
 import { alphaTab } from '@coderline/alphatab-vite';
 import { fileURLToPath, URL } from 'node:url';
+import {webSourcePlugin} from './src/server/web-source-middleware';
 
 export default defineConfig({
-  plugins: [alphaTab()],
+  plugins: [alphaTab(),webSourcePlugin()],
   clearScreen: false,
   optimizeDeps:{exclude:['@sqlite.org/sqlite-wasm']},
   worker:{format:'es'},
   preview:{headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}},
-  server: { headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}, host: '127.0.0.1', port: 5173, strictPort: true,watch:{ignored:['**/artifacts/**','**/.cache/**','**/src-tauri/target/**','**/src-tauri/gen/**']} },
+  server: {
+    headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'},
+    host: '127.0.0.1', port: 5173, strictPort: true,
+    // Keep Vite's default private-file exclusions and protect source login profiles.
+    fs:{deny:['.env','.env.*','*.{crt,pem,key,p12,pfx,cer,der}','.npmrc','.yarnrc.yml','**/.git/**','**/.cache/**']},
+    watch:{ignored:['**/artifacts/**','**/.cache/**','**/src-tauri/target/**','**/src-tauri/gen/**']},
+  },
   build: {
     rollupOptions: {
       input: {

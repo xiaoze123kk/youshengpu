@@ -18,6 +18,10 @@ export function createBrowserStorageGateway():AtomicStorageGateway {
   return new Promise<T>((resolve,reject)=>{pending.set(id,{resolve:resolve as (value:unknown)=>void,reject});worker!.postMessage({id,method,args});});
  }
  return {
+  withExclusiveAccess:work=>{
+   if(!navigator.locks)return Promise.reject(new Error('此浏览器不支持曲库并发保护，请使用新版 Chrome 或 Edge'));
+   return navigator.locks.request('youshengpu-score-repository',work);
+  },
   listDirectories:path=>call('listDirectories',[path]),readBytes:path=>call('readBytes',[path]),
   writeBytes:(path,bytes)=>call('writeBytes',[path,bytes]),createDirectory:path=>call('createDirectory',[path]),
   commitDirectory:(staging,final)=>call('commitDirectory',[staging,final]),removeDirectory:path=>call('removeDirectory',[path]),

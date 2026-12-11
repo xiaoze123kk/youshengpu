@@ -1,0 +1,50 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {libraryReady} from './library-helpers';
+
+test('左侧独立导入入口，右侧仅移除导入区且保留其他信息',async({page})=>{
+ await page.goto('/');
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'导入曲谱',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'选择本地文件',exact:true})).toBeVisible();
+ await expect(page.getByLabel('有谱么单首曲谱链接')).toBeEnabled();
+ await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
+ await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
+ const sidebar=page.getByRole('complementary',{name:'曲库与阅读设置'});
+ await expect(sidebar.getByRole('heading',{name:'我的曲库',exact:true})).toBeVisible();
+ await expect(sidebar.getByRole('heading',{name:'播放设置',exact:true})).toBeVisible();
+ await expect(sidebar.getByRole('heading',{name:'阅读设置',exact:true})).toBeVisible();
+ await expect(sidebar.getByText('添加曲谱',{exact:true})).toHaveCount(0);
+ await expect(sidebar.getByText('导入本地文件',{exact:true})).toHaveCount(0);
+ await expect(sidebar.getByLabel('有谱么单首曲谱链接')).toHaveCount(0);
+ await page.getByRole('button',{name:'播放',exact:true}).click();
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await expect(page.locator('.practice-app')).toHaveAttribute('data-playing','false');
+ await page.getByRole('button',{name:'返回曲谱',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
+});
+test('多文件含损坏文件继续导入、重复提示，刷新后保留真实谱面',async({page})=>{
+ await page.goto('/');await libraryReady(page);
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ const buffer=await readFile('public/samples/afternoon.gp');
+ await page.getByLabel('导入本地曲谱文件').setInputFiles([{name:'afternoon.gp',mimeType:'application/octet-stream',buffer},{name:'broken.gp',mimeType:'application/octet-stream',buffer:Buffer.from('broken')},{name:'duplicate.gp',mimeType:'application/octet-stream',buffer}]);
+ await expect(page.getByText('导入完成：成功 2 个，失败 1 个，取消 0 个',{exact:true})).toBeVisible();
+ await expect(page.getByText('曲库中已有，已保留',{exact:true})).toBeVisible();
+ await page.screenshot({path:'artifacts/import-batch-results.png',fullPage:true});
+ await page.reload();await libraryReady(page);
+ await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('午后散步');
+ await expect(page.getByRole('button',{name:'打开曲谱：午后散步',exact:true})).toHaveCount(1);
+ await page.getByRole('button',{name:'打开曲谱：午后散步',exact:true}).click();
+ await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
+});
+test('批量取消立即显示逐项结果，已保存曲谱仍可打开',async({page})=>{
+ await page.addInitScript(()=>{const read=File.prototype.arrayBuffer;File.prototype.arrayBuffer=async function(){if(this.name==='slow.gp')await new Promise<void>(resolve=>{(window as any).finishImportRead=resolve;});return read.call(this);};});
+ await page.goto('/');await libraryReady(page);
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ const buffer=await readFile('public/samples/afternoon.gp');await page.getByLabel('导入本地曲谱文件').setInputFiles(['afternoon.gp','slow.gp','last.gp'].map(name=>({name,mimeType:'application/octet-stream',buffer})));
+ await expect(page.locator('.import-results li[data-status=saved]')).toHaveCount(1);await page.waitForFunction(()=>Boolean((window as any).finishImportRead));
+ await page.getByRole('button',{name:'取消导入',exact:true}).click();
+ await expect(page.getByText('导入完成：成功 1 个，失败 0 个，取消 2 个',{exact:true})).toBeVisible();
+ await page.evaluate(()=>(window as any).finishImportRead());await page.getByRole('button',{name:'查看我的曲谱',exact:true}).click();
+ await libraryReady(page);await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('午后散步');await page.getByRole('button',{name:'打开曲谱：午后散步',exact:true}).click();await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
+});

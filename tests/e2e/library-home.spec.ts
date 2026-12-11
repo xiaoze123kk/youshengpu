@@ -39,8 +39,9 @@ test('打开后默认单页，返回列表暂停并保留进度、会话、搜�
 
 test('本地导入后首页可检索，刷新后仍能打开、预览和播放',async({page})=>{
  page.on('requestfailed',request=>console.info(`资源请求失败：${request.url()} ${request.failure()?.errorText}`));
- await page.goto('/');const chooser=page.waitForEvent('filechooser');
- await page.getByRole('button',{name:'导入曲谱',exact:true}).first().focus();await page.keyboard.press('Enter');await (await chooser).setFiles('public/samples/afternoon.gp');
+ await page.goto('/');
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).focus();await page.keyboard.press('Enter');
+ const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'选择本地文件',exact:true}).click();await (await chooser).setFiles('public/samples/afternoon.gp');
  await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'我的曲谱',exact:true}).click();await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('午后');
  await expect(page.getByRole('img',{name:'午后散步的真实谱面预览'})).toBeVisible({timeout:30000});

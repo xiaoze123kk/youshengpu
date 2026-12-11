@@ -21,7 +21,8 @@ export interface ScoreDocument {
   capabilities: ScoreCapabilities;
 }
 export type ImportPhase = 'reading' | 'validating' | 'saving' | 'rendering' | 'preparingAudio' | 'ready' | 'cancelled' | 'failed';
-export interface ImportState {operationId: number; phase: ImportPhase; error?: string; document?: ScoreDocument;}
+export interface BatchImportItem {name:string;status:'pending'|'reading'|'validating'|'saving'|'saved'|'failed'|'cancelled';document?:ScoreDocument;duplicate?:boolean;error?:string;}
+export interface ImportState {operationId: number; phase: ImportPhase; error?: string; document?: ScoreDocument;batch?:BatchImportItem[];}
 export interface MusicPosition {
   performanceIndex: number;
   sessionId: string;
@@ -87,6 +88,8 @@ export interface SourceGateway {
 }
 /** Paths are relative to app-private storage. Commit must preserve any existing record. */
 export interface AtomicStorageGateway {
+  /** Coordinate a complete repository operation across browser contexts, when supported. */
+  withExclusiveAccess?<T>(work:()=>Promise<T>):Promise<T>;
   listDirectories(path: string): Promise<string[]>;
   readBytes(path: string): Promise<Uint8Array>;
   writeBytes(path: string, bytes: Uint8Array): Promise<void>;

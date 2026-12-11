@@ -1,8 +1,6 @@
-import type {FileGateway,ImportPhase,ImportState,ScoreCapabilities,ScoreDocument,SourceGateway} from '../core/contracts';
-import type {ScoreOriginal,ScoreRepository} from '../storage/score-repository';
-import {parseYopuLink} from '../sources/yopu/link';
-import {createYopuPackage,readYopuPackage} from '../sources/yopu/package';
-import {validateYopuCompleteness} from '../sources/yopu/completeness';
+import type {BatchImportItem,FileGateway,ImportPhase,ImportState,ScoreCapabilities,ScoreDocument,SelectedFile,SourceGateway} from '../core/contracts';
+import type {ScoreRepository} from '../storage/score-repository';
+import {ImportRegistry,yopuImportAdapter,type ImportInput} from './import-registry';
 
 export interface PreparedImport<P> {prepared:P;title:string;barCount:number;capabilities:ScoreCapabilities;}
 export interface ImportHooks<P,S> {
@@ -21,9 +19,9 @@ export interface ImportDependencies<P,S> {
   hooks:ImportHooks<P,S>;
   publish:(state:ImportState)=>void;
   token?:()=>string;
+  registry?:ImportRegistry;
 }
-interface ImportInput extends ScoreOriginal {metadata?:Record<string,unknown>;}
-interface Operation {id:number;controller:AbortController;sourceToken?:string;saved?:ScoreDocument;activating:boolean;}
+interface Operation {id:number;controller:AbortController;sourceToken?:string;sourceId?:string;saved?:ScoreDocument;activating:boolean;batch?:BatchImportItem[];}
 const failure=(error:unknown)=>error instanceof Error?error.message:'打开曲谱失败';
 const maxSize=20*1024*1024;
 
@@ -33,32 +31,63 @@ export class ImportCoordinator<P,S> {
   private current:Operation|null=null;
   private disposed=false;
   private activationTail:Promise<unknown>=Promise.resolve();
-  constructor(private dependencies:ImportDependencies<P,S>){}
+  readonly registry:ImportRegistry;
+  constructor(private dependencies:ImportDependencies<P,S>){this.registry=dependencies.registry??new ImportRegistry(undefined,[yopuImportAdapter(dependencies.sources)]);}
 
   importFile():Promise<void>{
     return this.run(async operation=>{
       const file=await this.dependencies.files.selectScore();this.check(operation);
       if(!file)return null;
-      if(!file.displayName.trim())throw new Error('无法读取所选文件名，请重新选择文件');
-      if(file.size!==null&&(!Number.isSafeInteger(file.size)||file.size<0))throw new Error('所选文件大小信息无效');
-      if(file.size!==null&&file.size>maxSize)throw new Error('文件超过 20 MB');
-      const bytes=await this.dependencies.files.readBytes(file,operation.controller.signal);this.check(operation);
-      return this.input(bytes,file.displayName);
+      return this.readFile(file,operation);
     },true);
   }
   importYopu(link:string):Promise<void>{
+    return this.importSource('yopu',link);
+  }
+  importSource(sourceId:string,link:string):Promise<void>{
     return this.run(async operation=>{
-      const {id,url}=parseYopuLink(link);
+      operation.sourceId=sourceId;
       operation.sourceToken=`import-${operation.id}-${(this.dependencies.token??(()=>crypto.randomUUID()))()}`;
-      const response=await this.dependencies.sources.importScore({operationId:operation.sourceToken,sourceId:id,url},operation.controller.signal);
-      this.check(operation);if(response.sourceId!==id)throw new Error('曲谱来源 ID 不一致');
-      return this.input(createYopuPackage(response),`${id}.yopu.json`,'yopu');
+      const file=await this.registry.source(sourceId,link,operation.sourceToken,operation.controller.signal);this.check(operation);
+      return this.registry.file(file.bytes,file.name,operation.controller.signal);
     },true);
+  }
+  async importFiles(files:SelectedFile[]):Promise<void>{
+    if(this.disposed||!files.length)return;
+    if(files.length===1)return this.run(operation=>this.readFile(files[0],operation),true);
+    if(this.current)this.abort(this.current);
+    const operation:Operation={id:++this.revision,controller:new AbortController(),activating:false,batch:files.map(file=>({name:file.displayName,status:'pending'}))};this.current=operation;
+    const cancelPending=()=>{for(const item of operation.batch!)if(!['saved','failed'].includes(item.status))item.status='cancelled';};
+    try{
+      for(const [index,file] of files.entries()){
+        this.check(operation);const item=operation.batch![index];item.status='reading';this.emit(operation,'reading');
+        try{
+          const input=await this.readFile(file,operation);this.check(operation);item.status='validating';this.emit(operation,'validating');
+          const result=await this.prepare(input,operation);item.status='saving';this.emit(operation,'saving');
+          const saved=await this.dependencies.repository.save(input,{title:result.title,capabilities:result.capabilities},operation.controller.signal);
+          item.status='saved';item.document=saved.document;item.duplicate=saved.duplicate;this.check(operation);
+        }catch(error){this.check(operation);item.status='failed';item.error=failure(error);}
+        this.emit(operation,'saving');
+      }
+      this.emit(operation,'ready');
+    }catch{cancelPending();this.emit(operation,'cancelled');}
+  }
+  private async readFile(file:SelectedFile,operation:Operation):Promise<ImportInput>{
+    if(!file.displayName.trim())throw new Error('无法读取所选文件名，请重新选择文件');
+    if(file.size!==null&&(!Number.isSafeInteger(file.size)||file.size<0))throw new Error('所选文件大小信息无效');
+    if(file.size!==null&&file.size>maxSize)throw new Error('文件超过 20 MB');
+    const bytes=await this.dependencies.files.readBytes(file,operation.controller.signal);this.check(operation);
+    return this.registry.file(bytes,file.displayName,operation.controller.signal);
+  }
+  private async prepare(input:ImportInput,operation:Operation){
+    const result=await this.dependencies.hooks.prepare(input.bytes,input.name,input.metadata,operation.controller.signal);this.check(operation);
+    if(!result.capabilities.canRender||!result.capabilities.canPlay)throw new Error('曲谱缺少完整音符时序，暂不支持按谱播放');
+    input.validate?.(result.barCount);return result;
   }
   openSaved(id:string):Promise<void>{
     return this.run(async operation=>{
       const saved=await this.dependencies.repository.read(id);this.check(operation);operation.saved=saved.document;
-      try{return this.input(saved.bytes,saved.document.originalName,saved.document.format);}
+      try{return await this.registry.file(saved.bytes,saved.document.originalName,operation.controller.signal,saved.document.format);}
       catch(error){await this.dependencies.repository.markUnavailable(id,`曲谱解析失败：${failure(error)}`);throw error;}
     },false);
   }
@@ -73,24 +102,16 @@ export class ImportCoordinator<P,S> {
   async whenIdle():Promise<void>{await this.activationTail;}
   private abort(operation:Operation){
     operation.controller.abort();
+    for(const item of operation.batch??[])if(!['saved','failed'].includes(item.status))item.status='cancelled';
     if(operation.activating)this.dependencies.hooks.cancel();
-    if(operation.sourceToken)void this.dependencies.sources.cancel(operation.sourceToken).catch(()=>{});
+    if(operation.sourceToken)void this.registry.cancel(operation.sourceId!,operation.sourceToken).catch(()=>{});
   }
   private check(operation:Operation){
     if(this.disposed||this.current!==operation||operation.controller.signal.aborted)throw new Error('导入已取消');
   }
   private emit(operation:Operation,phase:ImportPhase,error?:string){
     if(this.disposed||this.current!==operation)return;
-    this.dependencies.publish({operationId:operation.id,phase,...(error?{error}:{}),...(operation.saved?{document:operation.saved}:{})});
-  }
-  private input(bytes:Uint8Array,name:string,format?:ScoreOriginal['format']):ImportInput{
-    if(!bytes.length||bytes.length>maxSize)throw new Error('文件为空或超过 20 MB');
-    if(format==='yopu'||(!format&&/\.json$/i.test(name))){
-      const data=readYopuPackage(bytes);
-      return {bytes,name,format:'yopu',metadata:data.metadata,source:{kind:'yopu',originalName:name,sourceId:data.id,sourceUrl:`https://yopu.co/view/${data.id}`}};
-    }
-    if(!/\.(gp3|gp4|gp5|gpx|gp)$/i.test(name))throw new Error('不支持此曲谱格式，请选择 Guitar Pro 或有谱么版本包');
-    return {bytes,name,format:'guitar-pro',source:{kind:'local',originalName:name}};
+    this.dependencies.publish({operationId:operation.id,phase,...(error?{error}:{}),...(operation.saved?{document:operation.saved}:{}),...(operation.batch?{batch:operation.batch.map(item=>({...item}))}:{})});
   }
   private async run(read:(operation:Operation)=>Promise<ImportInput|null>,save:boolean):Promise<void>{
     if(this.disposed)return;
@@ -103,9 +124,7 @@ export class ImportCoordinator<P,S> {
       this.emit(operation,'validating');
       let result:PreparedImport<P>;
       try{
-        result=await this.dependencies.hooks.prepare(input.bytes,input.name,input.metadata,operation.controller.signal);this.check(operation);
-        if(!result.capabilities.canRender||!result.capabilities.canPlay)throw new Error('曲谱缺少完整音符时序，暂不支持按谱播放');
-        if(input.format==='yopu')validateYopuCompleteness(input.metadata!,result.barCount);
+        result=await this.prepare(input,operation);
       }catch(error){
         if(!save&&operation.saved&&this.current===operation&&!operation.controller.signal.aborted)
           await this.dependencies.repository.markUnavailable(operation.saved.id,`曲谱解析失败：${failure(error)}`);

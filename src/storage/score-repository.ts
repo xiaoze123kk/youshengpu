@@ -37,10 +37,14 @@ export class ScoreRepository {
     this.token=options.token??(()=>crypto.randomUUID());
   }
   private exclusive<T>(work:()=>Promise<T>):Promise<T>{
-    const task=this.tail.then(work,work);this.tail=task.catch(()=>{});return task;
+    const guarded=()=>this.storage.withExclusiveAccess?this.storage.withExclusiveAccess(work):work();
+    const task=this.tail.then(guarded,guarded);this.tail=task.catch(()=>{});return task;
   }
-  private initialized(){return this.recovery??(this.recovery=this.exclusive(()=>this.recoverUnlocked()));}
-  recover():Promise<RecoveryReport>{return this.recovery=this.exclusive(()=>this.recoverUnlocked());}
+  private initialized(){return this.recovery??this.recover();}
+  recover():Promise<RecoveryReport>{
+    const recovery=this.exclusive(()=>this.recoverUnlocked());this.recovery=recovery;
+    void recovery.catch(()=>{if(this.recovery===recovery)this.recovery=null;});return recovery;
+  }
   private async recoverUnlocked():Promise<RecoveryReport>{
     const report:RecoveryReport={removedStaging:[],failedStaging:[]};
     for(const token of await this.storage.listDirectories('staging')){

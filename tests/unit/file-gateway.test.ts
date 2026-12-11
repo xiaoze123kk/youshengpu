@@ -23,3 +23,8 @@ it('读取中的选择被替换时，旧文件的迟到结果不得返回',async
  gateway.offer(file);const read=gateway.readBytes((await gateway.selectScore())!,new AbortController().signal);
  gateway.offer(new File(['new'],'new.gp'));finish(new ArrayBuffer(3));await expect(read).rejects.toThrow('过期');
 });
+it('取消后的旧批次释放文件引用，不会清掉新批次',async()=>{
+ const gateway=createFileGateway(),old=gateway.offerMany([new File(['old'],'old.gp')]);
+ const next=gateway.offerMany([new File(['new'],'new.gp')]);gateway.release(old);
+ expect(await gateway.readBytes(next[0],new AbortController().signal)).toEqual(new TextEncoder().encode('new'));
+});

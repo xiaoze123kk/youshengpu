@@ -23,6 +23,24 @@ const details={title:'合法曲谱',capabilities:{canRender:true,canPlay:true}};
 const setup=()=>{const storage=new MemoryStorage();let token=0;return {storage,repo:new ScoreRepository(storage,{parserVersion:'test-1',hash,now:()=> '2026-12-10T00:00:00.000Z',token:()=>`job-${++token}`})};};
 const signal=()=>new AbortController().signal;
 
+it('初始化失败不永久缓存错误，释放旧标签页后可重试打开原库',async()=>{
+ const {repo,storage}=setup();vi.spyOn(storage,'listDirectories').mockRejectedValueOnce(new Error('旧标签页占用'));
+ await expect(repo.recover()).rejects.toThrow('占用');await expect(repo.list()).resolves.toEqual([]);
+});
+it('两个仓储共用平台锁时，恢复不会删除另一个正在保存的暂存目录',async()=>{
+ const storage=new MemoryStorage() as MemoryStorage&Required<Pick<AtomicStorageGateway,'withExclusiveAccess'>>;let tail:Promise<unknown>=Promise.resolve();
+ storage.withExclusiveAccess=vi.fn(<T>(work:()=>Promise<T>)=>{const task=tail.then(work,work);tail=task.catch(()=>{});return task;}) as typeof storage.withExclusiveAccess;
+ const first=new ScoreRepository(storage,{parserVersion:'1',hash,token:()=> 'first'}),second=new ScoreRepository(storage,{parserVersion:'1',hash});await first.recover();await second.recover();
+ let release!:(value:void)=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),create=storage.createDirectory.bind(storage);
+ vi.spyOn(storage,'createDirectory').mockImplementation(async path=>{await create(path);if(path==='staging/first')await gate;});
+ const saving=first.save(original(),details,signal());await vi.waitFor(()=>expect(storage.directories.has('staging/first')).toBe(true));const before=vi.mocked(storage.withExclusiveAccess).mock.calls.length,recover=second.recover();await vi.waitFor(()=>expect(storage.withExclusiveAccess).toHaveBeenCalledTimes(before+1));expect(storage.directories.has('staging/first')).toBe(true);
+ release();const result=await saving;await recover;expect((await second.read(result.document.id)).bytes).toEqual(original().bytes);
+});
+it('先前初始化失败的迟到处理不能清掉较新的恢复任务',async()=>{
+ const {repo,storage}=setup();let reject!:(error:Error)=>void;const list=vi.spyOn(storage,'listDirectories').mockImplementationOnce(()=>new Promise((_resolve,no)=>{reject=no;}));
+ const old=repo.recover(),failed=expect(old).rejects.toThrow('old');await vi.waitFor(()=>expect(reject).toBeTypeOf('function'));const next=repo.recover();reject(new Error('old'));await failed;await next;await repo.list();expect(list.mock.calls.filter(call=>call[0]==='staging')).toHaveLength(2);
+});
+
 describe('原始曲谱原子仓储',()=>{
   it('先写回校验后提交原字节和版本JSON，重建仓储断网读取保持一致',async()=>{
     const {repo,storage}=setup(),input=original(),result=await repo.save(input,details,signal());
