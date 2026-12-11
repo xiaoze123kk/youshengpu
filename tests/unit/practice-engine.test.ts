@@ -195,3 +195,9 @@ it('运行中的引擎报错立即暂停静音跟谱并保留音乐位置',async
  engine.seekTick(40);engine.startSingAlong();api.error.emit({message:'音频运行异常'});
  expect(states.at(-1)).toMatchObject({transport:'singAlong',playing:false,position:{playbackTick:40}});expect(errors).toEqual(['音频运行异常']);
 });
+it('连续跟谱读取当前会话同一份展开演奏顺序，关闭后不遗留旧路线',async()=>{
+ const {engine}=setup();expect(engine.performanceOrder()).toEqual([]);
+ const loading=engine.activate(prepared(),'continuous',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
+ const order=engine.performanceOrder();expect(order.length).toBeGreaterThan(0);expect(engine.performanceOrder()).toBe(order);
+ expect(engine.performances(order[0].barIndex)).toContainEqual(order[0]);engine.close();expect(engine.performanceOrder()).toEqual([]);
+});

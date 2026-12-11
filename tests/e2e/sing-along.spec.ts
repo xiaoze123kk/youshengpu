@@ -9,6 +9,31 @@ async function open(page:Page,file='artifacts/private-samples/wXmgLLzp.yopu.json
  await expect(page.getByRole('region',{name:'曲谱阅读区'})).toHaveAttribute('data-reader-preparing','false');
 }
 const diagnostic=(page:Page)=>page.locator('.practice-diagnostics pre').evaluate(node=>JSON.parse(node.textContent!).state);
+
+test('连续弹唱随音乐缓慢滚动，保留反复跳转和暂停轮次，按行选项可恢复',async({page})=>{
+ await open(page);const motion=page.getByLabel('画面移动',{exact:true}),region=page.getByRole('region',{name:'曲谱阅读区'});
+ await expect(motion).toHaveValue('line');await motion.selectOption('continuous');
+ await page.evaluate(()=>{const engine=(window as any).singEngine;engine.seekTick(engine.performances(17)[0].startTick+120);});
+ await page.getByRole('button',{name:'开始跟谱',exact:true}).click();
+ const start=await region.evaluate(e=>e.scrollTop);await expect.poll(()=>region.evaluate(e=>e.scrollTop)).toBeGreaterThan(start+2);
+ expect((await diagnostic(page)).transport).toBe('singAlong');
+ await expect(page.locator('.reader-current-beat')).toBeInViewport();
+ await motion.selectOption('line');await expect.poll(async()=>(await diagnostic(page)).playing).toBe(false);
+ const tick=(await diagnostic(page)).position.playbackTick;await page.waitForTimeout(250);expect((await diagnostic(page)).position.playbackTick).toBe(tick);
+ await motion.selectOption('continuous');
+ for(const [bar,occurrence,nextBar,nextOccurrence] of [[32,0,9,1],[26,1,33,0],[34,0,35,0]]){
+  await page.evaluate(({bar,occurrence})=>{const engine=(window as any).singEngine;engine.seekTick(engine.performances(bar).find((s:any)=>s.occurrenceIndex===occurrence).endTick-240);},{bar,occurrence});
+  await page.getByRole('button',{name:'继续跟谱',exact:true}).click();
+  await expect.poll(async()=>{const s=await diagnostic(page);return [s.position.barIndex,s.position.occurrenceIndex];}).toEqual([nextBar,nextOccurrence]);
+  await expect(page.locator('.reader-current-beat')).toBeInViewport();await page.getByRole('button',{name:'暂停跟谱',exact:true}).click();
+ }
+ await region.hover();await page.mouse.wheel(0,250);await expect(page.getByRole('button',{name:'回到暂停处继续',exact:true})).toBeVisible();
+ const paused=(await diagnostic(page)).position;await page.getByRole('button',{name:'回到暂停处继续',exact:true}).click();
+ await expect.poll(async()=>(await diagnostic(page)).position.playbackTick).toBeGreaterThan(paused.playbackTick);
+ await page.getByRole('button',{name:'我的曲谱',exact:true}).click();await page.getByRole('button',{name:'返回曲谱',exact:true}).click();await expect(motion).toHaveValue('continuous');
+ await page.getByLabel('滚动方式',{exact:true}).selectOption('free');await expect(motion).toBeHidden();await page.getByLabel('滚动方式',{exact:true}).selectOption('singAlong');await expect(motion).toHaveValue('continuous');
+ await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');await expect(motion).toHaveValue('line');
+});
 test('默认静音跟谱立即开始，手动操作暂停，继续回到音乐位置，返回列表不自动恢复',async({page})=>{
  await open(page);await expect(page.getByLabel('滚动方式',{exact:true})).toHaveValue('singAlong');
  await page.getByRole('button',{name:'开始跟谱',exact:true}).click();

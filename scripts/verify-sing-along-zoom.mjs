@@ -8,6 +8,8 @@ await fs.writeFile(path.join(directory,'manifest.json'),JSON.stringify({manifest
 await fs.writeFile(path.join(directory,'worker.js'),'chrome.runtime.onInstalled.addListener(()=>{});');
 const context=await chromium.launchPersistentContext(path.resolve('.cache/sing-along-zoom-profile'),{headless:true,channel:'chromium',viewport:{width:1920,height:1000},ignoreDefaultArgs:['--disable-extensions'],args:[`--disable-extensions-except=${directory}`,`--load-extension=${directory}`,'--mute-audio']});
 const page=await context.newPage(),results=[];
+const artifact=name=>path.join(process.env.SING_ARTIFACTS??'artifacts/sing-along',name);
+const motion=process.env.SING_MOTION??'line';
 try{
  const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
  await page.route('**/src/engine/alphatab/practice-engine.ts*',async route=>{const response=await route.fetch();await route.fulfill({response,body:(await response.text()).replace('measurement.classList.add(', 'window.singEngine=this;measurement.classList.add(')});});
@@ -20,6 +22,7 @@ try{
    const actual=await worker.evaluate(async value=>{const tabs=await chrome.tabs.query({}),tab=tabs.find(t=>t.url==='http://127.0.0.1:5173/');await chrome.tabs.setZoom(tab.id,value);return chrome.tabs.getZoom(tab.id);},zoom);
    await expect(region).toHaveAttribute('data-reader-preparing','false');await page.waitForTimeout(650);
    await page.getByLabel('滚动方式',{exact:true}).selectOption('singAlong');
+   await page.getByLabel('画面移动',{exact:true}).selectOption(motion);
    await page.evaluate(()=>{const e=window.singEngine;e.pause();e.seekTick(e.performances(9)[1].startTick);});
    await page.getByRole('button',{name:/^(开始跟谱|继续跟谱|回到暂停处继续)$/}).click();
    await page.waitForFunction(()=>window.singEngine.snapshot().tick>window.singEngine.performances(9)[1].startTick+100);
@@ -34,6 +37,7 @@ try{
    });
    assert(Math.abs(actual-zoom)<.001);assert(Math.abs(state.width-width/zoom)<3);assert(Math.abs(state.dpr-zoom)<.02);
    assert(!state.overflow,JSON.stringify(state));assert.deepEqual(state.overlaps,[]);assert.deepEqual(state.clipped,[]);assert(state.cursorVisible,JSON.stringify(state));assert(state.readingHeight>40,JSON.stringify(state));
+   const motionBounds=await page.getByLabel('画面移动',{exact:true}).boundingBox();assert(motionBounds.width>20&&motionBounds.x>=0&&motionBounds.x+motionBounds.width<=state.width+1);
    const beforeChoice=await page.locator('.practice-diagnostics pre').textContent();
    await page.evaluate(()=>{
     window.choiceDebug={events:[],calls:[],occurrences:window.singEngine.performances(9)};
@@ -43,7 +47,7 @@ try{
     e.performances=(...args)=>{const result=performances(...args);window.choiceDebug.calls.push({performances:args,result});return result;};
    });
    await page.getByRole('button',{name:'跳到第 10 小节第 1 拍',exact:true}).click();const dialog=page.getByRole('dialog',{name:'选择演奏轮次'});
-   try{await expect(dialog).toBeVisible();}catch(error){await fs.writeFile('artifacts/sing-along/choice-failure.json',JSON.stringify({width,zoom,debug:await page.evaluate(()=>window.choiceDebug),before:JSON.parse(beforeChoice),after:JSON.parse(await page.locator('.practice-diagnostics pre').textContent())},null,2));throw error;}
+   try{await expect(dialog).toBeVisible();}catch(error){await fs.writeFile(artifact('choice-failure.json'),JSON.stringify({width,zoom,debug:await page.evaluate(()=>window.choiceDebug),before:JSON.parse(beforeChoice),after:JSON.parse(await page.locator('.practice-diagnostics pre').textContent())},null,2));throw error;}
    const bounds=await dialog.boundingBox();assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=state.width+1);
    await page.getByRole('button',{name:'第 2 遍',exact:true}).click();
    await page.getByLabel('谱面大小',{exact:true}).fill('125');await expect(region).toHaveAttribute('data-reader-preparing','false');
@@ -54,10 +58,10 @@ try{
    await page.getByRole('button',{name:'收起侧栏',exact:true}).click();await expect(region).toHaveAttribute('data-reader-preparing','false');
    await page.getByRole('button',{name:'双页',exact:true}).click();await expect(region).toHaveAttribute('data-reader-preparing','false');
    await page.getByRole('button',{name:'单页',exact:true}).click();await expect(region).toHaveAttribute('data-reader-preparing','false');
-   if(zoom===1||zoom===2)await page.screenshot({path:`artifacts/sing-along/zoom-${width}-${zoom*100}.png`});
+   if(zoom===1||zoom===2)await page.screenshot({path:artifact(`zoom-${width}-${zoom*100}.png`)});
    await page.getByRole('button',{name:'曲库与设置',exact:true}).click();await expect(region).toHaveAttribute('data-reader-preparing','false');
-   results.push({baseWidth:width,zoom:actual,...state});console.log(JSON.stringify(results.at(-1)));
+   results.push({motion,baseWidth:width,zoom:actual,...state});console.log(JSON.stringify(results.at(-1)));
   }
  }
- await fs.writeFile('artifacts/sing-along/zoom-real.json',JSON.stringify({passed:true,method:'chrome.tabs.setZoom; isolated headless Chromium',dprCompensation:'not present in reader implementation',results},null,2));
-}catch(error){await page.screenshot({path:'artifacts/sing-along/zoom-failure.png'});throw error;}finally{await context.close();}
+ await fs.writeFile(artifact('zoom-real.json'),JSON.stringify({passed:true,method:'chrome.tabs.setZoom; isolated headless Chromium',dprCompensation:'not present in reader implementation',results},null,2));
+}catch(error){await page.screenshot({path:artifact('zoom-failure.png')});throw error;}finally{await context.close();}

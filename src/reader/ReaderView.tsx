@@ -1,15 +1,17 @@
 import React,{forwardRef,useRef,useState,useLayoutEffect,useEffect,useImperativeHandle,useMemo,useCallback,memo} from 'react';
-import type {BeatGeometry,FollowMode,LayoutSnapshot,MusicPosition,ReaderPage} from '../core/contracts';
+import type {BeatGeometry,FollowMode,LayoutSnapshot,MusicPosition,ReaderPage,PerformanceStep} from '../core/contracts';
 import {paginateSystems,visiblePages,unprojectPoint} from './pagination';
 import {measureReaderLayout,measureSpread,hitTestPage,reconcileReaderPage,type ReaderDimensions,type ReaderHit} from './layout';
 import type {ReaderLayoutRequest,ReaderMode} from './layout-scheduler';
 import {startReaderAutoScroll} from './auto-scroll';
 import {lineMotion,lineScrollTarget,moveReaderLine,type LinePosition} from './line-follow';
+import {performedLineSpan,continuousScrollTarget} from './continuous-follow';
 import './reader.css';
 
 export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;}
 export interface ReaderPageInfo {pageCount:number;visiblePages:number[];columns:1|2;canPrevious:boolean;canNext:boolean;preparing:boolean;notice:string|null;}
 export interface ReaderViewProps {
+ singAlongMotion?:'line'|'continuous';performanceOrder?:readonly PerformanceStep[];followPlaying?:boolean;
  sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;scaleAdjusting?:boolean;preparing:boolean;layoutError?:string|null;continuous?:boolean;autoScroll?:boolean;autoScrollSpeed?:number;onAutoScrollStop?():void;lineFollow?:boolean;onInteractionStart?():void;layoutGeneration?:number;
  onLayoutRequest(request:ReaderLayoutRequest):void;onHit(hit:ReaderHit):void;onManualNavigation():void;onPageInfo?(info:ReaderPageInfo):void;
 }
@@ -68,8 +70,8 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   return startReaderAutoScroll(viewport.current!,()=>callbacks.current.autoScrollSpeed??15,()=>callbacks.current.onAutoScrollStop?.());
  },[props.autoScroll,blocked,props.continuous,props.scaleAdjusting,props.sessionId]);
  const currentPosition=props.position?.sessionId===committed?.snapshot.sessionId?props.position:null;
- function scrollToSpread(index:number){
-  if(!props.continuous||props.lineFollow)return;
+ function scrollToSpread(index:number,manual=false){
+  if(!props.continuous||props.lineFollow&&!manual)return;
   const node=viewport.current!,spread=node.querySelector<HTMLElement>(`[data-first-page="${index}"]`);
   node.scrollTop=spread?.offsetTop??0;expectedScroll.current=node.scrollTop;
  }
@@ -109,14 +111,14 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   for(const event of ['wheel','touchstart','pointerdown'])node.addEventListener(event,manual,{passive:true});node.addEventListener('keydown',key);
   return()=>{for(const event of ['wheel','touchstart','pointerdown'])node.removeEventListener(event,manual);node.removeEventListener('keydown',key);};
  },[props.lineFollow]);
- useEffect(()=>{cancelLine.current();previousLine.current=null;return()=>cancelLine.current();},[committed,props.lineFollow,props.followMode,props.scale,blocked]);
+ useEffect(()=>{cancelLine.current();previousLine.current=null;return()=>cancelLine.current();},[committed,props.lineFollow,props.singAlongMotion,props.followPlaying,props.followMode,props.scale,blocked]);
  // A free-reading anchor is chosen by manual navigation. Reflow may put earlier
  // bars in the same spread; adopting that spread's first bar would drift on each render.
  useImperativeHandle(ref,()=>({
   turn(direction){
    if(!committed||blocked)return;
    const target=visiblePages(first+direction*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)[0]??0;
-   if(target===first)return;anchor.current=committed.pages[target].barIndices[0]??null;setFirst(target);callbacks.current.onManualNavigation();
+   if(target===first)return;cancelLine.current();anchor.current=committed.pages[target].barIndices[0]??null;scrollToSpread(target,true);setFirst(target);callbacks.current.onManualNavigation();
   },
   returnToPosition(){previousLine.current=null;if(committed&&!blocked&&currentPosition){const index=reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null);scrollToSpread(index);setFirst(index);}},
   retryLayout(){if(dimensions)issueLayout(dimensions,true);},
@@ -144,16 +146,22 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
     const base=node.scrollTop+content.top-bounds.top;
     const top=base+(system.top-page.top)*ratio,bottom=base+(system.bottom-page.top)*ratio;
     const oversized=bottom-top>node.clientHeight;
-    if(motion!=='none'||oversized){
-     cancelLine.current();const target=lineScrollTarget(top,bottom,node.scrollTop+rect.top-bounds.top,node.scrollTop+rect.bottom-bounds.top,node.clientHeight,Math.max(0,node.scrollHeight-node.clientHeight));
-     cancelLine.current=moveReaderLine(node,target,motion!=='smooth'||Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),value=>{expectedScroll.current=value;});
+    const reduced=Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    const span=props.singAlongMotion==='continuous'&&!reduced?performedLineSpan(props.performanceOrder??[],currentPosition.performanceIndex,system.barIndices):null;
+    if(motion!=='none'||oversized||span){
+     const beatTop=node.scrollTop+rect.top-bounds.top,beatBottom=node.scrollTop+rect.bottom-bounds.top,maxScroll=Math.max(0,node.scrollHeight-node.clientHeight);
+     const nextSystem=span?.nextBarIndex===system.barIndices.at(-1)!+1?committed!.snapshot.systems.find(row=>row.barIndices.includes(span.nextBarIndex!)):null;
+     const nextTop=nextSystem&&page.systemIndices.includes(nextSystem.index)&&nextSystem.top>system.top?base+(nextSystem.top-page.top)*ratio:null;
+     const target=span?continuousScrollTarget(top,bottom,nextTop,(currentPosition.playbackTick-span.startTick)/(span.endTick-span.startTick),beatTop,beatBottom,node.clientHeight,maxScroll):lineScrollTarget(top,bottom,beatTop,beatBottom,node.clientHeight,maxScroll);
+     const instant=reduced||(!span&&motion!=='smooth')||motion==='instant'||props.followPlaying===false||Boolean(span&&motion==='smooth'&&target<node.scrollTop);
+     cancelLine.current();cancelLine.current=moveReaderLine(node,target,instant,value=>{expectedScroll.current=value;});
     }
     if(rect.left<bounds.left)node.scrollLeft+=rect.left-bounds.left;else if(rect.right>bounds.right)node.scrollLeft+=rect.right-bounds.right;
    }
    else if(props.continuous){const rect=marker.getBoundingClientRect(),bounds=node.getBoundingClientRect();if(rect.top<bounds.top)node.scrollTop+=rect.top-bounds.top;else if(rect.bottom>bounds.bottom)node.scrollTop+=rect.bottom-bounds.bottom;expectedScroll.current=node.scrollTop;}
    else{const top=marker.offsetTop;if(top<paper.scrollTop)paper.scrollTop=top;else if(top+marker.offsetHeight>paper.scrollTop+paper.clientHeight)paper.scrollTop=top+marker.offsetHeight-paper.clientHeight;}
   }
- },[activeBeat,committed,first,props.followMode,props.lineFollow,currentPosition?.performanceIndex,props.scale,blocked]);
+ },[activeBeat,committed,first,props.followMode,props.lineFollow,props.singAlongMotion,props.followPlaying,props.performanceOrder,currentPosition?.performanceIndex,props.singAlongMotion==='continuous'?currentPosition?.playbackTick:null,props.scale,blocked]);
  const submitHit=useCallback((hit:ReaderHit)=>callbacks.current.onHit(hit),[]);
  const groups=committed&&props.continuous?Array.from({length:Math.ceil(committed.pages.length/committed.dimensions.columns)},(_,index)=>visiblePages(index*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)):[visible];
  return <div ref={viewport} className="reader-view" role="region" aria-label="曲谱阅读区" tabIndex={props.continuous?0:undefined} onScroll={onScroll} aria-busy={pending} data-continuous={Boolean(props.continuous)} data-reader-preparing={pending} data-reader-interaction-disabled={blocked}>

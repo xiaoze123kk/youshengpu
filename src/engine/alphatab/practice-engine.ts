@@ -141,6 +141,7 @@ export class PracticeEngine {
  seekTime(milliseconds:number){const current=this.active;if(current&&Number.isFinite(milliseconds)&&milliseconds>=0){current.pendingTick=null;current.pendingTime=milliseconds;current.api.timePosition=milliseconds;this.publish({finished:false,position:this.position(current)});}}
  seekTick(tick:number){const current=this.active;if(current&&Number.isFinite(tick)&&tick>=0){if(current.pauseTick!==null)current.pauseTick=tick;current.pendingTick=tick;current.pendingTime=null;current.api.tickPosition=tick;this.publish({finished:false,position:this.position(current)});}}
  performances(barIndex:number):readonly PerformanceStep[]{return this.active?.order.filter(step=>step.barIndex===barIndex)??[];}
+ performanceOrder():readonly PerformanceStep[]{return this.active?.order??[];}
  seekBeat(id:string,occurrenceIndex=0){const current=this.active;if(!current)return;
   const seek=(barIndex:number,firstTick:number)=>{
    const first=current.order.find(step=>step.barIndex===barIndex);

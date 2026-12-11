@@ -20,6 +20,38 @@ function setup(continuous=false){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
+ it('弹唱的手动翻页仍移动到目标页组并暂停，减少动态效果时同拍保持静止',()=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(232);
+  vi.spyOn(HTMLElement.prototype,'offsetTop','get').mockImplementation(function(this:HTMLElement){return Number(this.dataset.firstPage||0)*116;});
+  vi.stubGlobal('matchMedia',vi.fn(()=>({matches:true})));vi.stubGlobal('requestAnimationFrame',vi.fn());
+  const order=[0,1,2,3].map((barIndex,performanceIndex)=>({barIndex,performanceIndex,occurrenceIndex:0,startTick:performanceIndex*100,endTick:(performanceIndex+1)*100}));
+  const props={...test.props,snapshot,lineFollow:true,singAlongMotion:'continuous' as const,performanceOrder:order,followPlaying:true};
+  test.rerender(React.createElement(ReaderView,props));const region=test.getByRole('region'),before=region.scrollTop;
+  test.rerender(React.createElement(ReaderView,{...props,position:{...position(0),playbackTick:20}}));expect(region.scrollTop).toBe(before);expect(requestAnimationFrame).not.toHaveBeenCalled();
+  act(()=>test.ref.current!.turn(1));expect(region.scrollTop).toBe(232);expect(test.onManualNavigation).toHaveBeenCalled();
+ });
+ it('连续跟谱在同一拍内随引擎tick移动，程序滚动不暂停，反复及恢复立即定位',()=>{
+  const test=setup(true);act(()=>resize(600,1200));
+  const request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),region=test.getByRole('region');
+  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(500);vi.spyOn(HTMLElement.prototype,'scrollHeight','get').mockReturnValue(2000);
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+   const width=snapshot.width,top=this.classList.contains('reader-view')?0:this.classList.contains('reader-current-beat')?410-region.scrollTop:-region.scrollTop;
+   return {x:0,y:top,left:0,top,right:width,bottom:top+30,width,height:30,toJSON(){}};
+  });
+  let pending:FrameRequestCallback=()=>{};vi.stubGlobal('requestAnimationFrame',vi.fn(fn=>{pending=fn;return 1;}));vi.stubGlobal('cancelAnimationFrame',vi.fn());
+  const order=[0,1,2,3,2].map((barIndex,performanceIndex)=>({barIndex,performanceIndex,occurrenceIndex:performanceIndex===4?1:0,startTick:performanceIndex*100,endTick:(performanceIndex+1)*100}));
+  const props={...test.props,snapshot,lineFollow:true,singAlongMotion:'continuous' as const,performanceOrder:order,followPlaying:true,position:{...position(2),playbackTick:200}};
+  test.rerender(React.createElement(ReaderView,props));const start=region.scrollTop;expect(start).toBeGreaterThan(0);
+  test.onManualNavigation.mockClear();
+  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:225}}));
+  act(()=>{pending(0);pending(180);});expect(region.scrollTop).toBeGreaterThan(start);fireEvent.scroll(region);expect(test.onManualNavigation).not.toHaveBeenCalled();
+  const late=pending;test.rerender(React.createElement(ReaderView,{...props,followPlaying:false}));const paused=region.scrollTop;act(()=>late(360));expect(region.scrollTop).toBe(paused);
+  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,performanceIndex:4,occurrenceIndex:1,playbackTick:400}}));expect(region.scrollTop).toBe(start);
+  act(()=>late(540));expect(region.scrollTop).toBe(start);
+  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:250}}));
+  const manualFrame=pending;fireEvent.wheel(region);region.scrollTop=42;act(()=>manualFrame(900));expect(region.scrollTop).toBe(42);
+ });
  it('同一音乐会话恢复到新引擎实例时重新提交布局，保留音乐位置和单调修订号',()=>{
   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
   test.rerender(React.createElement(ReaderView,{...test.props,snapshot,position:position(2)}));
