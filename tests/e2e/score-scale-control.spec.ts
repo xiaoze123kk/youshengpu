@@ -1,0 +1,35 @@
+import {test,expect} from '@playwright/test';
+
+test('拖动时谱面立即变化且不重排，松手后保持播放位置；滚轮与键盘可微调',async({page})=>{
+ await page.goto('/');await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
+ await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
+ const region=page.locator('.reader-view'),slider=page.getByRole('slider',{name:'谱面大小'});
+ const ready=()=>expect(region).toHaveAttribute('data-reader-preparing','false');await ready();
+ const read=async()=>JSON.parse((await page.locator('.practice-diagnostics pre').textContent())!);
+ const before=await read(),baseGrid=await page.locator('.reader-fragment .yopu-chord-grid').first().evaluate(e=>e.getBoundingClientRect().width);
+ await slider.scrollIntoViewIfNeeded();const box=(await slider.boundingBox())!;
+ const x=(percent:number)=>box.x+8+(percent-75)/125*(box.width-16),y=box.y+box.height/2;
+ await page.mouse.move(x(100),y);await page.mouse.down();await page.mouse.move(x(150),y,{steps:12});
+ await expect(slider).toHaveValue('150');
+ const live=await page.locator('.reader-fragment .yopu-chord-grid').first().evaluate(e=>e.getBoundingClientRect().width);
+ expect(live/baseGrid).toBeCloseTo(1.5,1);
+ await page.waitForTimeout(400);expect((await read()).reader.requestedRevision).toBe(before.reader.requestedRevision);
+ await expect(page.getByText('正在重新排版…',{exact:true})).toHaveCount(0);
+ await page.screenshot({path:'artifacts/score-scale-dragging.png',fullPage:true});
+ await page.mouse.up();await ready();
+ const after=await read();expect(after.state.sessionId).toBe(before.state.sessionId);expect(after.state.position.playbackTick).toBe(before.state.position.playbackTick);
+ await expect(page.getByText('正在重新排版…',{exact:true})).toHaveCount(0);
+ await slider.hover();const scroll=await page.evaluate(()=>scrollY);await page.mouse.wheel(0,-100);
+ await expect(slider).toHaveValue('151');await ready();expect(await page.evaluate(()=>scrollY)).toBe(scroll);
+ await slider.focus();await slider.press('ArrowLeft');await expect(slider).toHaveValue('150');await ready();
+ await slider.press('Home');await expect(slider).toHaveValue('75');await ready();
+ await slider.press('End');await expect(slider).toHaveValue('200');await ready();
+ expect(await page.locator('.reader-fragment .yopu-chord').count()).toBeGreaterThan(0);
+ expect(await page.locator('.reader-fragment .yopu-chord-name').first().evaluate(e=>getComputedStyle(e).fill)).toBe('rgb(205, 92, 92)');
+ await page.getByRole('button',{name:'播放',exact:true}).click();const playing=await read();
+ await slider.focus();await slider.press('ArrowLeft');await ready();
+ await expect.poll(async()=>(await read()).state.position.milliseconds).toBeGreaterThan(playing.state.position.milliseconds+300);
+ expect((await read()).state.sessionId).toBe(before.state.sessionId);
+ await page.getByRole('button',{name:'暂停',exact:true}).click();
+ await page.screenshot({path:'artifacts/score-scale-after.png',fullPage:true});
+});

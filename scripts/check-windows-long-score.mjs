@@ -1,3 +1,4 @@
+import {setScoreScale} from './score-scale-test-control.mjs';
 import assert from 'node:assert/strict';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
@@ -53,7 +54,7 @@ try{
  const model=await page.evaluate(()=>window.__longScoreProbe.index());assert.equal(model.bars,224);assert.equal(model.selectedTrack,fixture.selectedTrack);assert(model.firstAudible);
  const midi=await page.evaluate(()=>window.__longScoreProbe.midiHash());checks.push({stage,coverage:coverage(d),model,midi});
  for(const mode of ['single','double']){
-  stage=`${mode}: whole score and last page`;await page.getByLabel('阅读方式',{exact:true}).selectOption(mode);await page.getByLabel('谱面大小',{exact:true}).selectOption('1');await settled();
+  stage=`${mode}: whole score and last page`;await page.getByLabel('阅读方式',{exact:true}).selectOption(mode);await setScoreScale(page,'1');await settled();
   const end=await nextToEnd();d=end.data;assert.equal(d.reader.pageInfo.columns,mode==='single'?1:2);assert(d.reader.pageInfo.visiblePages.includes(d.reader.pages.length-1));assert(d.reader.pages.at(-1).barIndices.includes(223));assert(await page.getByRole('button',{name:'下一页',exact:true}).isDisabled());
   const target=page.locator('.reader-paper').last().locator('.reader-beat-hit[aria-label^="跳到第 224 小节"]').last();assert(await target.count());
   const last=await clickBeat(target);assert.equal(last.position.barIndex,223);assert.equal(last.position.sessionId,session);assert.equal(await page.evaluate(()=>window.__longScoreProbe.midiHash()),midi);
@@ -66,7 +67,7 @@ try{
   const hit=await clickBeat(page.locator(`.reader-beat-hit[data-beat-id="${found}"]`));checks.push({stage,side,hit});
  }
  stage='reflow preserves MIDI and musical position';const tick=(await read()).state.position.playbackTick;
- for(const [mode,scale] of [['single','1.25'],['double','0.75'],['auto','1.5'],['auto','1']]){await page.getByLabel('阅读方式',{exact:true}).selectOption(mode);await page.getByLabel('谱面大小',{exact:true}).selectOption(scale);d=await settled();assert.equal(d.state.sessionId,session);assert.equal(d.state.position.playbackTick,tick);assert.equal(await page.evaluate(()=>window.__longScoreProbe.midiHash()),midi);checks.push({stage,mode,scale,coverage:coverage(d),tick});}
+ for(const [mode,scale] of [['single','1.25'],['double','0.75'],['auto','1.5'],['auto','1']]){await page.getByLabel('阅读方式',{exact:true}).selectOption(mode);await setScoreScale(page,scale);d=await settled();assert.equal(d.state.sessionId,session);assert.equal(d.state.position.playbackTick,tick);assert.equal(await page.evaluate(()=>window.__longScoreProbe.midiHash()),midi);checks.push({stage,mode,scale,coverage:coverage(d),tick});}
  stage='actual audible playback and speed';const audio=[];
  for(const speed of ['1','0.75']){
   await page.getByLabel('播放速度',{exact:true}).selectOption(speed);await page.evaluate(id=>window.__longScoreProbe.engine.seekBeat(id),model.firstAudible);await settled();await page.getByRole('button',{name:'播放',exact:true}).click();await page.waitForTimeout(300);

@@ -1,9 +1,11 @@
-import {AlphaTabApi,NotationElement,StaveProfile,synth} from '@coderline/alphatab';
+import {AlphaTabApi,Environment,NotationElement,StaveProfile,synth} from '@coderline/alphatab';
 import type {LayoutSnapshot,MusicPosition} from '../../core/contracts';
 import type {PreparedScore} from './prepare-score';
 import {LayoutOutput} from './layout-output';
 import {annotateLayout} from './layout-notation';
-import {chordDiagramResources} from './chord-diagrams';
+import {readerResources,lyricLinesPaddingBetween} from './reader-typography';
+import {configureLyricRendering} from './lyric-rendering';
+import {configureChordRendering} from './chord-rendering';
 import {locatePerformance} from './performance-order';
 import type {ReaderLayoutRequest} from '../../reader/layout-scheduler';
 
@@ -34,7 +36,14 @@ export class PracticeEngine {
  async activate(prepared:PreparedScore,sessionId:string,signal:AbortSignal,onPhase:(phase:'rendering'|'preparingAudio')=>void):Promise<void> {
   this.stopActive();if(signal.aborted)throw new Error('打开已取消');
   const generation=++this.generation;this.host.replaceChildren();
-  const api=new AlphaTabApi(this.host,{core:{fontDirectory:'/font/',engine:'svg',includeNoteBounds:true,enableLazyLoading:false},display:{staveProfile:StaveProfile.Tab,scale:1,padding:[20,12,20,12],resources:chordDiagramResources(),systemPaddingTop:4,systemPaddingBottom:4,effectBandPaddingBottom:3},
+  const hasLyrics=prepared.score.tracks[prepared.selectedTrack].staves.some(staff=>staff.bars.some(bar=>bar.voices.some(voice=>voice.beats.some(beat=>beat.lyrics?.some(Boolean)))));
+  const hasChords=prepared.score.tracks[prepared.selectedTrack].staves.some(staff=>staff.bars.some(bar=>bar.voices.some(voice=>voice.beats.some(beat=>beat.hasChord))));
+  if(hasLyrics)configureLyricRendering(Environment);
+  if(hasChords)configureChordRendering(Environment);
+  const resources=readerResources();
+  // Render lyrics and chord lanes where the configured engine is available.
+  // Synthesis still uses its dedicated worker; the same player owns every reflow.
+  const api=new AlphaTabApi(this.host,{core:{fontDirectory:'/font/',engine:'svg',includeNoteBounds:true,enableLazyLoading:false,useWorkers:!hasLyrics&&!hasChords},display:{staveProfile:StaveProfile.Tab,scale:1,padding:[20,12,20,12],resources,lyricLinesPaddingBetween,systemPaddingTop:4,systemPaddingBottom:18,effectBandPaddingBottom:3,stretchForce:.7},
    notation:{elements:new Map([[NotationElement.ScoreTitle,false]])},
    player:{enablePlayer:true,soundFont:'/soundfont/sonivox.sf2',enableCursor:false,enableUserInteraction:false,enableSeekToClick:false,enablePlaybackRangeSelection:false}});
   api.customScrollHandler={forceScrollTo(){},onBeatCursorUpdating(){},[Symbol.dispose](){}};
@@ -53,7 +62,7 @@ export class PracticeEngine {
   const timeout=setTimeout(()=>reject(new Error('曲谱排版或本地音色准备超时，请重试')),60000);
   const output=new LayoutOutput(api.renderer,raw=>{
    if(!valid())return;
-   const layout=annotateLayout(raw,prepared.score,prepared.selectedTrack,api.boundsLookup!,this.measurement);
+   const layout=annotateLayout(raw,prepared.score,prepared.selectedTrack,api.boundsLookup!,this.measurement,api.settings.display.scale);
    this.layoutChanged(layout);rendered=true;current.layoutResolve?.(layout);checkReady();
   });
   current={generation,prepared,sessionId,api,output,revision:0,duration:0,ready,reject,disposeWait:()=>{clearTimeout(timeout);signal.removeEventListener('abort',abort);},layoutResolve:null,layoutReject:null};

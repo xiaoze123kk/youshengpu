@@ -20,6 +20,52 @@ function setup(continuous=false){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
+ it('拖动谱面大小先实时缩放旧谱，松手后才排版且不闪重新排版提示',()=>{
+  vi.useFakeTimers();
+  try{
+   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));const count=test.onLayoutRequest.mock.calls.length;
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale:1.37,scaleAdjusting:true}));
+   expect(test.container.querySelector<HTMLElement>('.reader-pages')!.style.zoom).toBe('1.37');
+   expect(test.queryByText('正在重新排版…')).toBeNull();expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
+   act(()=>vi.advanceTimersByTime(1000));expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale:1.37,scaleAdjusting:false}));
+   act(()=>vi.advanceTimersByTime(150));const next=test.onLayoutRequest.mock.calls.at(-1)![0];expect(next.scale).toBe(1.37);
+   expect(test.queryByText('正在重新排版…')).toBeNull();
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(next),scale:1.37,scaleAdjusting:false}));
+   expect(test.container.querySelector<HTMLElement>('.reader-pages')!.style.zoom).toBe('1');expect(test.getByRole('region').dataset.readerPreparing).toBe('false');
+  }finally{vi.useRealTimers();}
+ });
+ it('连续滚轮预览只排最后一次尺寸，旧布局不能覆盖最新预览',()=>{
+  vi.useFakeTimers();
+  try{
+   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));const count=test.onLayoutRequest.mock.calls.length;
+   for(const scale of [1.01,1.02,1.03]){test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale}));act(()=>vi.advanceTimersByTime(50));}
+   expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);expect(test.container.querySelector<HTMLElement>('.reader-pages')!.style.zoom).toBe('1.03');
+   act(()=>vi.advanceTimersByTime(150));expect(test.onLayoutRequest).toHaveBeenCalledTimes(count+1);expect(test.onLayoutRequest.mock.calls.at(-1)![0].scale).toBe(1.03);
+  }finally{vi.useRealTimers();}
+ });
+ it('缩放中的视口偏移同比例保留，程序滚动不会暂停跟随',()=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));const region=test.getByRole('region');
+  region.scrollTop=120;test.onManualNavigation.mockClear();
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale:1.5,scaleAdjusting:true}));
+  expect(region.scrollTop).toBe(180);fireEvent.scroll(region);expect(test.onManualNavigation).not.toHaveBeenCalled();
+ });
+ it('未完成一次缩放又拖回原尺寸时仍不闪重排提示',()=>{
+  vi.useFakeTimers();
+  try{
+   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale:1.5}));act(()=>vi.advanceTimersByTime(150));
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot,scale:1}));
+   expect(test.queryByText('正在重新排版…')).toBeNull();
+   act(()=>vi.advanceTimersByTime(150));const latest=test.onLayoutRequest.mock.calls.at(-1)![0];
+   expect(test.queryByText('正在重新排版…')).toBeNull();
+   test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(latest),scale:1}));expect(test.getByRole('region').dataset.readerPreparing).toBe('false');
+  }finally{vi.useRealTimers();}
+ });
  it('自由阅读跨连续重排保持逻辑锚点，手动翻页才选择新锚点',()=>{
   const test=setup();
   const longLayout=(request:ReaderLayoutRequest):LayoutSnapshot=>({...layout(request),height:1440,systems:Array.from({length:8},(_,index)=>({index,top:index*180,bottom:(index+1)*180,barIndices:[index]})),beats:Array.from({length:8},(_,index)=>({id:String(index+1),barIndex:index,voiceIndex:0,beatIndex:0,bounds:{x:30,y:index*180+50,width:40,height:30}}))});
@@ -112,6 +158,14 @@ describe('真实谱页React承载',()=>{
 });
 
 describe('连续滚动阅读',()=>{
+ it('实际双页使用组内均衡结果，最后五行分成三行和两行',()=>{
+  const test=setup(true);act(()=>resize(1000,432));const request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  snapshot.systems=Array.from({length:13},(_,index)=>({index,top:index*100,bottom:index*100+90,barIndices:[index]}));snapshot.height=1290;
+  snapshot.beats=Array.from({length:13},(_,index)=>({id:String(index),barIndex:index,voiceIndex:0,beatIndex:0,bounds:{x:30,y:index*100+20,width:40,height:30}}));
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  expect(test.getAllByRole('article').map(p=>p.querySelectorAll('.reader-beat-hit').length)).toEqual([4,4,3,2]);
+  expect(test.onPageInfo.mock.calls.at(-1)![0].pageCount).toBe(4);
+ });
  it('右页补齐首行位置后，鼠标仍命中原来的音乐坐标',()=>{
   const bounds=vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
   vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){const rect=bounds.call(this);return this.classList.contains('reader-page-content')?{...rect,top:20+Number.parseFloat(this.style.top||'0')}:rect;});

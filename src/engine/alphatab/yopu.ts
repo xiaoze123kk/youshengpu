@@ -1,5 +1,5 @@
 import {model,Settings} from '@coderline/alphatab';
-import type {Fields,YopuScore,YopuBeat,YopuNote} from '../../sources/yopu/score';
+import type {Fields,YopuScore,YopuBeat,YopuNote,YopuStaff} from '../../sources/yopu/score';
 
 const n=(f:Fields,k:string)=>f[k] as number;
 const text=(f:Fields,k:string)=>f[k] as string|null;
@@ -64,7 +64,7 @@ export function convertYopuScore(source:YopuScore,title:string):model.Score {
     }
   }
   if(!notes)throw fail('吉他轨没有音符，不能按谱播放');
-  score.finish(new Settings());return score;
+  score.finish(new Settings());applyYopuLyrics(source,original,staff);return score;
 }
 
 function convertBeat(source:YopuBeat):model.Beat {
@@ -92,4 +92,51 @@ function convertNote(source:YopuNote):model.Note {
   note.isLetRing=has(f,16);note.isPalmMute=has(f,1024);note.isLeftHandTapped=has(f,2048);
   for(const p of source.bends)note.addBendPoint(new model.BendPoint(n(p,'offset'),n(p,'value')));
   return note;
+}
+
+const hasLyrics=(beat:YopuBeat)=>beat.lyrics.some(line=>typeof line.text==='string'&&line.text.trim().length>0);
+
+/** Reuse the engine's duration arithmetic, including rests, dots and tuplets.
+ * Grace notes consume no written time. Lyrics use written positions so that
+ * stolen grace time and repeat playback never move words to a different bar.
+ */
+function writtenDuration(beat:YopuBeat,barTicks:number,onlyBeat:boolean):number {
+ const f=beat.fields;if(f.grace!==0)return 0;
+ if(onlyBeat&&f.duration===8&&beat.notes.length===0)return barTicks;
+ const value=f.duration as number;
+ const rhythm=new model.Beat();rhythm.duration=value<=8?2**(8-value):value===9?-2:-4;
+ rhythm.dots=f.dots as number;rhythm.tupletNumerator=f.tupletNumerator as number;rhythm.tupletDenominator=f.tupletDenominator as number;
+ // A detached timing probe, never attached to the playable score. The note
+ // bypasses alphaTab's full-bar-rest lookup, handled explicitly above.
+ rhythm.addNote(new model.Note());rhythm.updateDurations();return rhythm.displayDuration;
+}
+
+/** The source often stores words on a separate vocal staff. Copy only words
+ * onto the guitar's existing rhythm; never add vocal notes, tracks or MIDI.
+ * When several syllables fall inside one guitar beat, keep them in order on
+ * that beat and let alphaTab measure their width and reserve the lyric band.
+ */
+function applyYopuLyrics(source:YopuScore,selected:YopuStaff,target:model.Staff):void {
+ if(selected.bars.some(bar=>bar.voices.some(voice=>voice.beats.some(hasLyrics))))return;
+ const lyricStaff=source.tracks.flatMap(track=>track.staves).find(staff=>staff!==selected&&staff.bars.length===target.bars.length&&staff.bars.some(bar=>bar.voices.some(voice=>voice.beats.some(hasLyrics))));
+ if(!lyricStaff)return;
+ // One source voice owns a lyric line. Do not duplicate it from harmony voices.
+ const voiceIndex=lyricStaff.bars.flatMap(bar=>bar.voices.map((voice,index)=>voice.beats.some(hasLyrics)?index:Infinity)).reduce((a,b)=>Math.min(a,b),Infinity);
+ for(const [index,bar] of target.bars.entries()){
+  const sourceVoice=lyricStaff.bars[index].voices[voiceIndex];if(!sourceVoice)continue;
+  const beats=bar.voices[0].beats.filter(beat=>beat.graceType===0);if(!beats.length)continue;
+  let tick=0,position=0;
+  for(const lyricBeat of sourceVoice.beats){
+   while(position+1<beats.length&&beats[position+1].displayStart<=tick)position++;
+   if(hasLyrics(lyricBeat)){
+    const targetLines=beats[position].lyrics!;
+    lyricBeat.lyrics.forEach((line,lineIndex)=>{
+     const text=typeof line.text==='string'?line.text:'';
+     const previous=targetLines[lineIndex]??'';
+     targetLines[lineIndex]=previous&&text?`${previous} ${text}`:previous||text;
+    });
+   }
+   tick+=writtenDuration(lyricBeat,bar.masterBar.calculateDuration(false),sourceVoice.beats.length===1);
+  }
+ }
 }

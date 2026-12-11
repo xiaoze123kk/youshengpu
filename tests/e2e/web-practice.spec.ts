@@ -7,9 +7,10 @@ test('阅读标题提供直接可见的单页和双页按钮',async({page})=>{
  await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'双页',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'单页',exact:true})).toBeVisible();
- const bounds=await page.locator('.reader-view').boundingBox(),transport=await page.locator('.practice-transport').boundingBox();
- expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(transport!.y+1);
- expect(transport!.y+transport!.height).toBeLessThanOrEqual(page.viewportSize()!.height+1);
+ const bounds=await page.locator('.reader-view').boundingBox(),playback=await page.locator('.compact-playback').boundingBox();
+ expect(playback!.y+playback!.height).toBeLessThanOrEqual(bounds!.y+1);
+ expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(page.viewportSize()!.height+1);
+ await expect(page.locator('footer.practice-transport')).toHaveCount(0);
 });
 
 test('长谱能滚轮下拉，标题旁可直接切换双页且收起侧栏仍可用',async({page})=>{
@@ -107,7 +108,7 @@ for(const desktop of [true,false])test(`已加载曲谱在${desktop?'桌面':'�
   await page.waitForTimeout(200);
   await expect.poll(()=>page.locator('.reader-paper').first().evaluate(e=>e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(440);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
-  for(const selector of ['.practice-header .action','.practice-transport','.reading-tools select','.file-action','.page-controls']){
+  for(const selector of ['.practice-header .action','.compact-playback','.reading-tools select','.file-action','.page-controls']){
    for(const element of await page.locator(selector).all()){
     await element.scrollIntoViewIfNeeded();const box=(await element.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width+1);
    }

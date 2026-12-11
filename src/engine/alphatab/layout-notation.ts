@@ -2,16 +2,28 @@ import type {model,rendering} from '@coderline/alphatab';
 import type {LayoutSnapshot} from '../../core/contracts';
 import {buildChordNoteLabels} from './chord-labels';
 import {restyleChordDiagrams} from './chord-diagrams';
+import {lyricFontSize} from './reader-typography';
 
 /** Annotate engine-owned SVG using SVG-local matrices, independent of the page's screen origin. */
-export function annotateLayout(layout:LayoutSnapshot,score:model.Score,trackIndex:number,lookup:rendering.BoundsLookup,measurement:HTMLElement):LayoutSnapshot{
+export function annotateLayout(layout:LayoutSnapshot,score:model.Score,trackIndex:number,lookup:rendering.BoundsLookup,measurement:HTMLElement,scale=1):LayoutSnapshot{
   const byBeat=new Map<string,ReturnType<typeof buildChordNoteLabels>>();
+  const lyrics=new Set(score.tracks[trackIndex].staves.flatMap(staff=>staff.bars).flatMap(bar=>bar.voices).flatMap(voice=>voice.beats).flatMap(beat=>beat.lyrics??[]));
   for(const label of buildChordNoteLabels(score,trackIndex).values()){
     const key=`b${label.note.beat.id}`;let labels=byBeat.get(key);if(!labels){labels=new Map();byBeat.set(key,labels);}labels.set(label.note.id,label);
   }
   const fragments=layout.fragments.map(fragment=>{
     measurement.innerHTML=fragment.svg;
-    restyleChordDiagrams(measurement);
+    restyleChordDiagrams(measurement,scale);
+    // alphaTab 1.9's hanging baseline lets Chinese fallback glyphs rise above
+    // the reserved lyric band and leak into the preceding page. Align their
+    // actual top with the band's top, preserving other engine annotations.
+    for(const text of measurement.querySelectorAll<SVGTextElement>('text')){
+      const referenceFont=text.style.fontFamily.includes('Microsoft YaHei');
+      const lyricFont=referenceFont||text.style.fontFamily==='Arial, sans-serif'||text.style.fontFamily==='Georgia, serif';
+      if(lyrics.has(text.textContent!)&&text.parentElement?.tagName.toLowerCase()==='svg'&&lyricFont&&Math.abs(parseFloat(text.style.fontSize)-(referenceFont?lyricFontSize:12)*scale)<.01){
+        text.style.setProperty('dominant-baseline','text-before-edge');text.style.fontStyle='normal';
+      }
+    }
     for(const group of measurement.querySelectorAll<SVGGElement>('g[class]')){
       const key=[...group.classList].find(name=>/^b\d+$/.test(name));const labels=key?byBeat.get(key):undefined;if(!labels)continue;
       const beat=labels.values().next().value!.note.beat;

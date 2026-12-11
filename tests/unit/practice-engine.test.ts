@@ -17,7 +17,7 @@ const fixture=vi.hoisted(()=>{
  class Output {session='';revision=0;constructor(renderer:any,public publish:any){renderer.output=this;}begin(session:string,revision:number){this.session=session;this.revision=revision;}dispose(){}}
  return {apis,Api,Output,setThrow:(value:boolean)=>{throwRender=value;}};
 });
-vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,StaveProfile:{Tab:1},NotationElement:{ScoreTitle:0},synth:{PlayerState:{Playing:1}}}));
+vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,Environment:{defaultRenderers:[{effectBands:[{effect:{effectId:'EffectLyrics'},mode:2},{effect:{effectId:'EffectChordNames',placementCategory:2},mode:2}]}]},StaveProfile:{Tab:1},NotationElement:{ScoreTitle:0},synth:{PlayerState:{Playing:1}}}));
 vi.mock('../../src/engine/alphatab/layout-output',()=>({LayoutOutput:fixture.Output}));
 vi.mock('../../src/engine/alphatab/layout-notation',()=>({annotateLayout:(layout:unknown)=>layout}));
 vi.mock('../../src/engine/alphatab/chord-tab-notation',()=>({ChordTabNotation:class {setScore(){}apply(){}dispose(){}}}));
@@ -33,8 +33,24 @@ it('阅读页已提供曲名，引擎不再排重复大标题，收紧纸边距�
  api.finish();await loading;
  expect(api.options.notation?.elements.get(0)).toBe(false);
  expect(api.options.display).toMatchObject({scale:1,padding:[20,12,20,12]});
- expect(api.options.display).toMatchObject({systemPaddingTop:4,systemPaddingBottom:4,effectBandPaddingBottom:3});
+ expect(api.options.display).toMatchObject({systemPaddingTop:4,systemPaddingBottom:18,effectBandPaddingBottom:3,stretchForce:.7});
+ expect(api.options.display.resources.elementFonts.get('EffectLyrics')).toBe('18px "Microsoft YaHei", "PingFang SC", Arial, sans-serif');
+ expect(api.options.display.resources.engravingSettings.tabLineSpacing).toBe(14);
+ expect(api.options.display.lyricLinesPaddingBetween).toBe(12);
+ expect(api.options.core.useWorkers).toBe(true);
  expect(score.score.title).toBe('保留曲名');
+});
+it('有歌词的谱由已配置的渲染器排在下方，使用真实字体度量且保留独立播放器',async()=>{
+ const {engine}=setup(),score=prepared();
+ (score.score as any).tracks[0].staves=[{bars:[{voices:[{beats:[{lyrics:['原创歌词']}]}]}]}];
+ const loading=engine.activate(score,'lyrics',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
+ expect(api.options.core.useWorkers).toBe(false);expect(api.options.player.enablePlayer).toBe(true);expect(fixture.apis).toHaveLength(1);
+});
+it('没有歌词但有和弦的谱同样使用统一谱行效果栏，不创建第二播放器',async()=>{
+ const {engine}=setup(),score=prepared();
+ (score.score as any).tracks[0].staves=[{bars:[{voices:[{beats:[{hasChord:true}]}]}]}];
+ const loading=engine.activate(score,'chords',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
+ expect(api.options.core.useWorkers).toBe(false);expect(fixture.apis).toHaveLength(1);
 });
 it('激活只等待自己的排版和音色，变速/定位/播放不创建第二播放器',async()=>{
  const {engine,states}=setup();const phases:string[]=[];const loading=engine.activate(prepared(),'one',new AbortController().signal,phase=>phases.push(phase));

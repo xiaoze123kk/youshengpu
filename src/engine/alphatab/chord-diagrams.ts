@@ -19,7 +19,7 @@ interface Diagram {elements:Element[];frets:number[];firstFret:number;barres:{st
  * Read its already-rendered geometry rather than matching by name: the same name can have
  * different fingerings. Neither the score model nor any playback data is changed here.
  */
-function readDiagram(name:Element):Diagram|null {
+function readDiagram(name:Element,scale:number):Diagram|null {
  const elements=[name],frets:number[]=[];let next=name.nextElementSibling;
  const take=()=>{const current=next!;elements.push(current);next=current.nextElementSibling;return current;};
  for(let i=0;i<6;i++){
@@ -32,7 +32,7 @@ function readDiagram(name:Element):Diagram|null {
  }
  const strings:Element[]=[];
  for(let i=0;i<6;i++){
-  if(next?.tagName!=='rect'||number(next,'width')>2||number(next,'height')<20)return null;
+  if(next?.tagName!=='rect'||number(next,'width')>2*scale||number(next,'height')<20*scale)return null;
   strings.push(take());
  }
  const left=number(strings[0],'x'),top=number(strings[0],'y'),width=number(strings[5],'x')-left;
@@ -50,17 +50,17 @@ function readDiagram(name:Element):Diagram|null {
  if(!Number.isFinite(spacing)||spacing<=0)return null;
  while(next?.tagName==='rect'){
   const x=number(next,'x'),y=number(next,'y'),w=number(next,'width'),h=number(next,'height');
-  if(x<left||x+w>left+width+.01||y<top||y+h>top+spacing*5||h<=1)break;
+  if(x<left||x+w>left+width+.01*scale||y<top||y+h>top+spacing*5||h<=scale)break;
   barres.push({start:(x-left)/width*28,end:(x+w-left)/width*28,fret:(y+h/2-top)/spacing});take();
  }
  return {elements,frets,firstFret,barres};
 }
 
-function drawDiagram(name:Element,diagram:Diagram):SVGElement {
+function drawDiagram(name:Element,diagram:Diagram,scale:number):SVGElement {
  const x=number(name,'x'),y=number(name,'y'),group=svg('g',{class:'yopu-chord',role:'img','aria-label':`${name.textContent} 和弦指法图`});
  // alphaTab's stylesheet sets an alphabetic baseline; inline style must override it.
- group.append(svg('text',{class:'yopu-chord-name',x,y,fill:'#cd5c5c','font-family':'Arial, sans-serif','font-size':13,'font-style':'normal','font-weight':400,'text-anchor':'middle',style:'dominant-baseline:hanging'},name.textContent!));
- const board=svg('g',{transform:`translate(${x-14} ${y+16})`});group.append(board);
+ group.append(svg('text',{class:'yopu-chord-name',x,y,fill:'#cd5c5c','font-family':'Arial, sans-serif','font-size':13*scale,'font-style':'normal','font-weight':400,'text-anchor':'middle',style:'dominant-baseline:hanging'},name.textContent!));
+ const board=svg('g',{transform:`translate(${x-14*scale} ${y+16*scale}) scale(${scale})`});group.append(board);
  const count=Math.max(4,...diagram.frets),spacing=28/count;
  const grid=svg('g',{class:'yopu-chord-grid',fill:'none',stroke:'#808080','stroke-width':.55});board.append(grid);
  for(let i=0;i<6;i++)grid.append(svg('line',{class:'yopu-chord-string',x1:i*5.6,y1:0,x2:i*5.6,y2:28}));
@@ -76,12 +76,12 @@ function drawDiagram(name:Element,diagram:Diagram):SVGElement {
  return group;
 }
 
-export function restyleChordDiagrams(root:HTMLElement):number {
+export function restyleChordDiagrams(root:HTMLElement,scale=1):number {
  let changed=0;
  for(const name of root.querySelectorAll<SVGTextElement>('svg text[text-anchor="middle"]')){
-  if(name.style.fontSize!=='10px'||name.style.fontFamily!=='Arial, sans-serif'||name.style.getPropertyValue('dominant-baseline')!=='hanging')continue;
-  const diagram=readDiagram(name);if(!diagram)continue;
-  name.before(drawDiagram(name,diagram));for(const element of diagram.elements)element.remove();changed++;
+  if(!(Math.abs(parseFloat(name.style.fontSize)-10*scale)<.0001)||name.style.fontFamily!=='Arial, sans-serif'||name.style.getPropertyValue('dominant-baseline')!=='hanging')continue;
+  const diagram=readDiagram(name,scale);if(!diagram)continue;
+  name.before(drawDiagram(name,diagram,scale));for(const element of diagram.elements)element.remove();changed++;
  }
  return changed;
 }

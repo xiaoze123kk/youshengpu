@@ -54,6 +54,17 @@ describe('有谱么和弦图显示适配',()=>{
   expect(root.querySelector('svg > g')?.getAttribute('transform')).toBe('scale(1.25)');
   expect(root.querySelectorAll('.yopu-chord')).toHaveLength(1);
  });
+ it.each([.75,1.01,1.25,1.5,2])('引擎按 %s 缩放坐标和字体后，图示样式及高把位横按仍正确',scale=>{
+  const root=host(engineChord('G',[3,5,5,4,3,3],3,[3]));
+  for(const element of root.querySelectorAll('svg *')){
+   for(const attr of ['x','y','width','height'])if(element.hasAttribute(attr))element.setAttribute(attr,String(Number(element.getAttribute(attr))*scale));
+  }
+  (root.querySelector('svg > text') as SVGTextElement).style.fontSize=`${10*scale}px`;
+  expect(restyleChordDiagrams(root,scale)).toBe(1);
+  expect(root.querySelector('.yopu-chord-name')?.getAttribute('font-size')).toBe(String(13*scale));
+  expect(root.querySelector('.yopu-chord > g')?.getAttribute('transform')).toContain(`scale(${scale})`);
+  expect(root.querySelectorAll('.yopu-chord-barre')).toHaveLength(1);
+ });
  it('只修改完整和弦图，不误改相同名称的歌词、音符、空分片或未知引擎结构',()=>{
   const unrelated='<text style="font:12px Arial;dominant-baseline:hanging">G</text><g class="b2"><text>3</text></g>';
   const root=host(unrelated+engineChord('G',[3,2,0,0,0,3]).replace('<rect','<path'));

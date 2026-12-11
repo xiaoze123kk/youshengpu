@@ -1,3 +1,4 @@
+import {setScoreScale} from './score-scale-test-control.mjs';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {assertLayoutCoverage} from './reader-smoke-assertions.mjs';
@@ -57,7 +58,7 @@ try{
  checks.push({stage,coverage:cover(data),session});
  assert.equal(await page.evaluate(()=>window.__b2ReaderNative.calls.activate),1,'Instrumentation must observe exactly one actual activation');
  stage='right page exact beat';
- await page.getByLabel('阅读方式',{exact:true}).selectOption('double');await page.getByLabel('谱面大小',{exact:true}).selectOption('1');data=await settled();
+ await page.getByLabel('阅读方式',{exact:true}).selectOption('double');await setScoreScale(page,'1');data=await settled();
  assert.equal(data.reader.pageInfo.columns,2);
  const target=page.locator('.reader-paper').nth(1).locator('.reader-beat-hit').first(),label=await target.getAttribute('aria-label'),bar=Number(label.match(/第 (\d+) 小节/)[1])-1;
  await target.click();await page.waitForFunction(index=>JSON.parse(document.querySelector('.practice-diagnostics pre').textContent).state.position?.barIndex===index,bar);
@@ -67,7 +68,7 @@ try{
  await page.waitForTimeout(180);assert.equal((await read()).state.position.playbackTick,beforeBlank);
  stage='native mode and size relayout retains position';
  for(const mode of ['single','double','auto'])for(const scale of ['0.75','1','1.25','1.5','2','1']){
-  await page.getByLabel('阅读方式',{exact:true}).selectOption(mode);await page.getByLabel('谱面大小',{exact:true}).selectOption(scale);data=await settled();
+  await page.getByLabel('阅读方式',{exact:true}).selectOption(mode);await setScoreScale(page,scale);data=await settled();
   assert.equal(data.state.sessionId,session);assert.equal(data.state.position.playbackTick,beforeBlank);
   assert.equal(await page.evaluate(()=>window.__b2ReaderNative.midi()),originalMidi,'Display must not mutate MIDI');
   checks.push({mode,scale,coverage:cover(data),tick:data.state.position.playbackTick});
@@ -75,7 +76,7 @@ try{
  stage='playback stays authoritative during relayout';
  await page.getByLabel('播放速度',{exact:true}).selectOption('0.75');await page.getByRole('button',{name:'播放',exact:true}).click();
  const playStart=(await read()).state.position.playbackTick;
- for(const scale of ['1.5','0.75','2','1.25','1'])await page.getByLabel('谱面大小',{exact:true}).selectOption(scale);
+ for(const scale of ['1.5','0.75','2','1.25','1'])await setScoreScale(page,scale);
  data=await settled();
  const rms=await page.evaluate(async()=>{let peak=0;for(let index=0;index<20;index++){const analyser=window.__b2ReaderNative.analyser;if(analyser){const values=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(values);peak=Math.max(peak,Math.sqrt(values.reduce((sum,value)=>sum+value*value,0)/values.length));}await new Promise(resolve=>setTimeout(resolve,50));}return peak;});
  data=await read();assert(data.state.playing);assert.equal(data.state.speed,.75);assert.equal(data.state.sessionId,session);assert(data.state.position.playbackTick>playStart);assert(rms>.00001);

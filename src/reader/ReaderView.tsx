@@ -8,25 +8,30 @@ import './reader.css';
 export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;}
 export interface ReaderPageInfo {pageCount:number;visiblePages:number[];columns:1|2;canPrevious:boolean;canNext:boolean;preparing:boolean;notice:string|null;}
 export interface ReaderViewProps {
- sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;preparing:boolean;layoutError?:string|null;continuous?:boolean;
+ sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;scaleAdjusting?:boolean;preparing:boolean;layoutError?:string|null;continuous?:boolean;
  onLayoutRequest(request:ReaderLayoutRequest):void;onHit(hit:ReaderHit):void;onManualNavigation():void;onPageInfo?(info:ReaderPageInfo):void;
 }
-interface Committed {snapshot:LayoutSnapshot;pages:ReaderPage[];dimensions:ReaderDimensions;}
+interface Committed {snapshot:LayoutSnapshot;pages:ReaderPage[];dimensions:ReaderDimensions;scale:number;}
 
 /** Projects public engine output; owns no parser, audio device, player or music clock. */
 export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function ReaderView(props,ref){
  const viewport=useRef<HTMLDivElement>(null),callbacks=useRef(props);callbacks.current=props;
  const revision=useRef(0),requested=useRef<ReaderLayoutRequest|null>(null),requestKey=useRef('');
- const requests=useRef(new Map<number,ReaderDimensions>()),accepted=useRef<Committed|null>(null),anchor=useRef<number|null>(null);
+ const requests=useRef(new Map<number,ReaderDimensions & {scale:number}>()),accepted=useRef<Committed|null>(null),anchor=useRef<number|null>(null);
  const expectedScroll=useRef(0),manualScroll=useRef(false);
  const [size,setSize]=useState({width:0,height:0}),[desired,setDesired]=useState<ReaderLayoutRequest|null>(null),[committed,setCommitted]=useState<Committed|null>(null),[first,setFirst]=useState(0);
- const dimensions=useMemo(()=>measureReaderLayout(size.width,size.height,props.mode,props.scale),[size.width,size.height,props.mode,props.scale]);
+ const [layoutScale,setLayoutScale]=useState(props.scale);
+ useEffect(()=>{
+  if(props.scaleAdjusting||layoutScale===props.scale)return;
+  const timer=setTimeout(()=>setLayoutScale(props.scale),150);return()=>clearTimeout(timer);
+ },[props.scale,props.scaleAdjusting,layoutScale]);
+ const dimensions=useMemo(()=>measureReaderLayout(size.width,size.height,props.mode,layoutScale),[size.width,size.height,props.mode,layoutScale]);
  function issueLayout(format:ReaderDimensions,force=false){
   const current=callbacks.current;if(!current.sessionId)return;
-  const key=JSON.stringify([current.sessionId,format.width,format.height,current.mode,current.scale]);if(!force&&key===requestKey.current)return;
+  const key=JSON.stringify([current.sessionId,format.width,format.height,current.mode,layoutScale]);if(!force&&key===requestKey.current)return;
   requestKey.current=key;revision.current=Math.max(revision.current,current.snapshot?.sessionId===current.sessionId?current.snapshot.revision:0)+1;
-  const request:ReaderLayoutRequest={sessionId:current.sessionId,revision:revision.current,width:format.width,height:format.height,scale:current.scale,mode:current.mode};
-  requests.current.set(request.revision,format);requested.current=request;setDesired(request);current.onLayoutRequest(request);
+  const request:ReaderLayoutRequest={sessionId:current.sessionId,revision:revision.current,width:format.width,height:format.height,scale:layoutScale,mode:current.mode};
+  requests.current.set(request.revision,{...format,scale:layoutScale});requested.current=request;setDesired(request);current.onLayoutRequest(request);
  }
  useLayoutEffect(()=>{
   const node=viewport.current!;
@@ -37,20 +42,25 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  },[]);
  useLayoutEffect(()=>{
   if(!props.sessionId){requested.current=null;requestKey.current='';requests.current.clear();accepted.current=null;anchor.current=null;setCommitted(null);setDesired(null);setFirst(0);return;}
-  if(!dimensions)return;
+  if(!dimensions||props.scaleAdjusting||layoutScale!==props.scale)return;
   issueLayout(dimensions);
- },[props.sessionId,props.mode,props.scale,dimensions]);
+ },[props.sessionId,props.mode,props.scale,props.scaleAdjusting,layoutScale,dimensions]);
  useLayoutEffect(()=>{
   const snapshot=props.snapshot,wanted=requested.current;
   if(!snapshot||snapshot.sessionId!==props.sessionId||wanted&&(snapshot.sessionId!==wanted.sessionId||snapshot.revision!==wanted.revision))return;
   if(accepted.current?.snapshot.sessionId===snapshot.sessionId&&accepted.current.snapshot.revision>=snapshot.revision)return;
   const format=requests.current.get(snapshot.revision)||dimensions;if(!format)return;
-  const pages=paginateSystems(snapshot.systems,format.height,snapshot.height),position=callbacks.current.position;
-  const next={snapshot,pages,dimensions:format};accepted.current=next;setCommitted(next);
+  const pages=paginateSystems(snapshot.systems,format.height,snapshot.height,format.columns),position=callbacks.current.position;
+  const next={snapshot,pages,dimensions:format,scale:requests.current.get(snapshot.revision)?.scale??layoutScale};accepted.current=next;setCommitted(next);
   setFirst(reconcileReaderPage(pages,format.columns,callbacks.current.followMode,position?.sessionId===snapshot.sessionId?position.barIndex:null,anchor.current));
   for(const key of requests.current.keys())if(key<snapshot.revision)requests.current.delete(key);
  },[props.snapshot,props.sessionId]);
- const busy=Boolean(props.sessionId)&&(props.preparing||!committed||committed.snapshot.sessionId!==props.sessionId||Boolean(desired&&committed.snapshot.revision!==desired.revision));
+ const previousScale=useRef(props.scale),quietScale=useRef(false);
+ if(previousScale.current!==props.scale){previousScale.current=props.scale;quietScale.current=true;}
+ const previewRatio=props.scale/(committed?.scale??props.scale);
+ const busy=Boolean(props.sessionId)&&(props.preparing||!committed||committed.snapshot.sessionId!==props.sessionId||layoutScale!==props.scale||Boolean(desired&&committed.snapshot.revision!==desired.revision));
+ if(!busy&&!props.scaleAdjusting)quietScale.current=false;
+ const scaling=quietScale.current||Boolean(props.scaleAdjusting)||previewRatio!==1;
  const blocked=busy||Boolean(props.layoutError),pending=busy&&!props.layoutError;
  const currentPosition=props.position?.sessionId===committed?.snapshot.sessionId?props.position:null;
  function scrollToSpread(index:number){
@@ -62,6 +72,12 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   if(manualScroll.current){manualScroll.current=false;return;}
   scrollToSpread(first);
  },[committed,first,props.continuous]);
+ const previewState=useRef({snapshot:committed?.snapshot,ratio:previewRatio});
+ useLayoutEffect(()=>{
+  const previous=previewState.current,node=viewport.current!;
+  if(props.continuous&&previous.snapshot===committed?.snapshot&&previous.ratio!==previewRatio){node.scrollTop*=previewRatio/previous.ratio;expectedScroll.current=node.scrollTop;}
+  previewState.current={snapshot:committed?.snapshot,ratio:previewRatio};
+ },[previewRatio,committed,props.continuous]);
  function onScroll(){
   const node=viewport.current!;
   if(!props.continuous||blocked||!committed||Math.abs(node.scrollTop-expectedScroll.current)<1)return;
@@ -108,9 +124,9 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  const submitHit=useCallback((hit:ReaderHit)=>callbacks.current.onHit(hit),[]);
  const groups=committed&&props.continuous?Array.from({length:Math.ceil(committed.pages.length/committed.dimensions.columns)},(_,index)=>visiblePages(index*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)):[visible];
  return <div ref={viewport} className="reader-view" role="region" aria-label="曲谱阅读区" tabIndex={props.continuous?0:undefined} onScroll={onScroll} aria-busy={pending} data-continuous={Boolean(props.continuous)} data-reader-preparing={pending} data-reader-interaction-disabled={blocked}>
-  {pending&&committed&&<div className="reader-layout-status" role="status">正在重新排版…</div>}
+  {pending&&committed&&!scaling&&<div className="reader-layout-status" role="status">正在重新排版…</div>}
   {!committed&&<div className="reader-empty" role="status">{props.layoutError?'曲谱暂时无法排版，请重试':props.sessionId?'正在准备曲谱…':'打开一首曲谱，开始练习'}</div>}
-  <div className="reader-pages">{groups.map((group,index)=>{
+  <div className="reader-pages" style={{zoom:previewRatio}}>{groups.map((group,index)=>{
    const geometry=measureSpread(group.map(index=>committed!.pages[index]),committed?.snapshot.beats??[]);
    return <div key={index} className="reader-spread" data-first-page={group[0]??0} data-columns={info.columns} data-page-count={group.length} style={{'--reader-paper-width':`${committed?.snapshot.width??0}px`} as React.CSSProperties}>
     {committed&&group.map((index,column)=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={props.continuous?geometry.height:committed.dimensions.height} contentOffset={props.continuous?geometry.offsets[column]:0} continuous={props.continuous} activeBeat={activeBeat&&committed.pages[index].barIndices.includes(activeBeat.barIndex)?activeBeat:null} disabled={blocked} onHit={submitHit}/>)}
