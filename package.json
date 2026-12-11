@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "node scripts/prepare-assets.mjs && node scripts/prepare-local-library.mjs",
+    "predev": "node scripts/prepare-assets.mjs && node scripts/prepare-local-library.mjs --private",
     "prebuild": "node scripts/prepare-assets.mjs && node scripts/prepare-local-library.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@coderline/alphatab": "1.9.0",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "@tauri-apps/plugin-fs": "2.8.0",

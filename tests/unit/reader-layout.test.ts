@@ -1,5 +1,9 @@
 import {describe,it,expect} from 'vitest';
 import {measureReaderLayout,hitTestPage,reconcileReaderPage} from '../../src/reader/layout';
+it('极窄窗口保留最低排版宽度，通过阅读区横向滚动显示完整谱表',()=>{
+ expect(measureReaderLayout(220,450,'single',1)).toMatchObject({width:440,notice:'窗口较窄，可在谱面内横向滚动'});
+ expect(measureReaderLayout(300,450,'single',1.5)?.width).toBe(660);
+});
 import type {LayoutSnapshot,ReaderPage} from '../../src/core/contracts';
 const page:ReaderPage={index:0,top:100,bottom:300,systemIndices:[0],barIndices:[0]};
 const snapshot:LayoutSnapshot={sessionId:'s',revision:2,width:400,height:800,systems:[],fragments:[],beats:[{id:'7',barIndex:0,voiceIndex:0,beatIndex:0,bounds:{x:30,y:140,width:40,height:50}},{id:'8',barIndex:1,voiceIndex:0,beatIndex:0,bounds:{x:100,y:350,width:20,height:20}}]};

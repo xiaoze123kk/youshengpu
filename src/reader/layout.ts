@@ -7,7 +7,8 @@ export function measureReaderLayout(width:number,height:number,mode:ReaderMode,s
  if(!Number.isFinite(width)||!Number.isFinite(height)||!Number.isFinite(scale)||scale<=0)throw new Error('无效的阅读尺寸');
  if(width<=0||height<=0)return null;
  const availableWidth=Math.max(1,width-32),columns=mode!=='single'&&availableWidth>=880*scale+20?2:1;
- return {columns,width:Math.max(1,Math.floor((availableWidth-(columns===2?20:0))/columns)),height:Math.max(1,Math.floor(height-32)),notice:mode==='double'&&columns===1?'窗口较窄，当前显示单页':null};
+ const paperWidth=Math.floor((availableWidth-(columns===2?20:0))/columns),minimumWidth=Math.ceil(440*scale);
+ return {columns,width:Math.max(minimumWidth,paperWidth),height:Math.max(1,Math.floor(height-32)),notice:paperWidth<minimumWidth?'窗口较窄，可在谱面内横向滚动':mode==='double'&&columns===1?'窗口较窄，当前显示单页':null};
 }
 /** Half-open rectangles, with no nearest-beat fallback or touch-target enlargement. */
 export function hitTestPage(snapshot:LayoutSnapshot,page:ReaderPage,point:Point,beatId?:string):ReaderHit|null{

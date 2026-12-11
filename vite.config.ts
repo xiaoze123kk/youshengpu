@@ -5,7 +5,10 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
   plugins: [alphaTab()],
   clearScreen: false,
-  server: { host: '127.0.0.1', port: 5173, strictPort: true,watch:{ignored:['**/artifacts/**','**/.cache/**','**/src-tauri/target/**','**/src-tauri/gen/**']} },
+  optimizeDeps:{exclude:['@sqlite.org/sqlite-wasm']},
+  worker:{format:'es'},
+  preview:{headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}},
+  server: { headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}, host: '127.0.0.1', port: 5173, strictPort: true,watch:{ignored:['**/artifacts/**','**/.cache/**','**/src-tauri/target/**','**/src-tauri/gen/**']} },
   build: {
     rollupOptions: {
       input: {
