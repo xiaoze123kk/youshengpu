@@ -109,6 +109,19 @@ export class ScoreRepository {
     if(!bytes.length||bytes.length>maxSize||await this.hash(bytes)!==document.sha256)throw new Error('曲谱原始文件校验失败');
     return {document,bytes};
   }
+  private async findSourceDuplicate(source:ScoreSource,signal:AbortSignal):Promise<StoredScore|null>{
+    if(source.kind!=='yopu')return null;
+    for(const id of await this.storage.listDirectories('scores')){
+      aborted(signal);if(!recordId.test(id)||!id.startsWith('yp-'))continue;
+      try{
+        // Inspect small metadata first; verify the complete original only for a matching source.
+        const document=this.parseDocument(await this.storage.readBytes(`scores/${id}/document.json`),id);
+        if(document.source.kind!==source.kind||document.source.sourceId!==source.sourceId)continue;
+        const saved=await this.readRecord(id);aborted(signal);return saved;
+      }catch{aborted(signal);/* A missing or damaged record must not prevent a valid import. */}
+    }
+    aborted(signal);return null;
+  }
   async save(original:ScoreOriginal,details:{title:string;capabilities:ScoreCapabilities},signal:AbortSignal):Promise<SaveResult>{
     await this.initialized();return this.exclusive(async()=>{
       aborted(signal);
@@ -124,6 +137,8 @@ export class ScoreRepository {
       const json=encoder.encode(JSON.stringify(document));this.parseDocument(json,id);
       try{const existing=await this.readRecord(id);aborted(signal);return {...existing,duplicate:true};}
       catch(error){aborted(signal);/* Missing or damaged records are never overwritten by commit. */}
+      const existingSource=await this.findSourceDuplicate(source,signal);
+      if(existingSource)return {...existingSource,duplicate:true};
       const token=this.token();if(!/^[A-Za-z0-9_-]{1,128}$/.test(token))throw new Error('暂存标识无效');
       const staging=`staging/${token}`;
       await this.storage.createDirectory(staging);

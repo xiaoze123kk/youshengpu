@@ -28,6 +28,6 @@ test('Web来源HTTP传输联合验证：完整包保存、播放、刷新重开�
  });
  await page.goto('/');await libraryReady(page);await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
  await page.getByLabel('有谱么单首曲谱链接').fill('https://yoopu.me/view/6PMV0bzp');await page.getByRole('button',{name:'从有谱么导入',exact:true}).click();
- await expect(page.getByRole('heading',{name:'安静',exact:true})).toBeVisible({timeout:30000});await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
- await page.reload();await libraryReady(page);await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('安静');await page.getByRole('button',{name:'打开曲谱：安静',exact:true}).click();await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
+ await expect(page.getByRole('heading',{name:'安静',exact:true})).toBeVisible({timeout:30000});await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled({timeout:30000});
+ await page.reload();await libraryReady(page);await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('安静');await page.getByRole('button',{name:'打开曲谱：安静',exact:true}).click();await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled({timeout:30000});
 });

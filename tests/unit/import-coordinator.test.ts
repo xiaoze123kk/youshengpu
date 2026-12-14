@@ -23,6 +23,13 @@ it('文件读取、纯prepare、保存commit、渲染音频按序到ready且不�
  expect(s.events).toEqual(['commit','activate']);expect(s.hooks.restore).not.toHaveBeenCalled();expect(s.states.at(-1)?.document).toBe(document);
  expect(s.files.readBytes.mock.calls[0][0]).toEqual(file);
 });
+it.each(['file','source'] as const)('重复%s导入明确返回重复结果，不重建播放器或改变当前阅读会话',async kind=>{
+ const s=setup();s.repository.save.mockResolvedValueOnce({document,bytes:Uint8Array.of(1,2,3),duplicate:true});
+ if(kind==='file')await s.coordinator.importFile();else await s.coordinator.importYopu('https://yopu.co/view/6PMV0bzp');
+ expect(s.states.at(-1)).toMatchObject({phase:'ready',document,duplicate:true});
+ expect(s.hooks.activate).not.toHaveBeenCalled();expect(s.hooks.snapshot).not.toHaveBeenCalled();expect(s.hooks.restore).not.toHaveBeenCalled();
+ expect(s.states.map(state=>state.phase)).toEqual(['reading','validating','saving','ready']);
+});
 it('取消选框、验证不支持、保存失败维持旧谱；无名称和超大文件不分配字节',async()=>{
  const s=setup();s.files.selectScore.mockResolvedValueOnce(null);await s.coordinator.importFile();expect(s.states.at(-1)?.phase).toBe('cancelled');
  s.files.selectScore.mockResolvedValueOnce({...file,size:20971521});await s.coordinator.importFile();expect(s.states.at(-1)?.error).toContain('20 MB');expect(s.files.readBytes).not.toHaveBeenCalled();

@@ -110,7 +110,15 @@ function PracticeApp(){
   catalog.current=new LibraryCatalog(store,new LibraryCache(storage),describeLibraryScore,renderScorePreview);
   const coordinator=new ImportCoordinator<PreparedScore,EngineSnapshot>({repository:store,files:files.current,sources:sourceGateway,registry:importRegistry,
    hooks:{prepare:async(bytes,name,metadata,signal)=>{if(signal.aborted)throw new Error('已取消');return prepareScore(bytes,name,metadata);},snapshot:()=>player.snapshot(),activate:(prepared,sessionId,signal,phase)=>{setView('reader');setMode('single');return withLayout(sessionId,signal,()=>player.activate(prepared,sessionId,signal,phase));},restore:(snapshot,signal)=>{setLayoutGeneration(value=>value+1);return withLayout(snapshot.sessionId,signal,()=>player.restore(snapshot,signal));},cancel:()=>{gate.cancel();layouts.cancel();player.cancel();}},
-   publish:change=>{if(!alive)return;setImporting(change);setError(change.error??'');if(change.phase==='ready'){if(!change.batch){setDocument(change.document??null);setView('reader');}setNotice('');}if(change.phase==='failed'||change.phase==='cancelled')setView(openingOrigin.current);if(['ready','failed','cancelled'].includes(change.phase))void refresh().catch(e=>setError(String(e)));},
+   publish:change=>{
+    if(!alive)return;setImporting(change);setError(change.error??'');
+    if(change.phase==='ready'){
+     if(change.duplicate){setNotice(`曲库中已有《${change.document!.title}》，已跳过重复导入。`);setView(openingOrigin.current);}
+     else{if(!change.batch){setDocument(change.document??null);setView('reader');}setNotice('');}
+    }
+    if(change.phase==='failed'||change.phase==='cancelled')setView(openingOrigin.current);
+    if(['ready','failed','cancelled'].includes(change.phase))void refresh().catch(e=>setError(String(e)));
+   },
   });flow.current=coordinator;
   const libraryController=new AbortController();
   void store.recover().then(async report=>{

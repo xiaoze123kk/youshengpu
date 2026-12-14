@@ -6,7 +6,10 @@ test('同一浏览器多标签页可共享SQLite，交替及并发导入后刷�
  const second=await context.newPage();await second.goto('/');
  await libraryReady(second);await expect(second.getByRole('alert')).toHaveCount(0);
  await Promise.all([first,second].map(page=>page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp')));
- for(const page of [first,second])await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled({timeout:30000});
+ for(const page of [first,second])await expect.poll(()=>page.locator('.practice-diagnostics pre').evaluate(node=>JSON.parse(node.textContent!).importing?.phase),{timeout:30000}).toBe('ready');
+ const outcomes=await Promise.all([first,second].map(page=>page.locator('.practice-diagnostics pre').evaluate(node=>Boolean(JSON.parse(node.textContent!).importing?.duplicate))));
+ expect([...outcomes].sort()).toEqual([false,true]);
+ for(const [index,page] of [first,second].entries())if(outcomes[index])await expect(page.getByRole('status').filter({hasText:'已跳过重复导入'})).toBeVisible();
  await first.reload();await libraryReady(first);await first.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('午后散步');await expect(first.getByRole('button',{name:'打开曲谱：午后散步',exact:true})).toHaveCount(1);
  await second.close();await first.getByRole('button',{name:'打开曲谱：午后散步',exact:true}).click();await expect(first.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
  await first.screenshot({path:'artifacts/web-source/sqlite-multiple-tabs.png',fullPage:true});

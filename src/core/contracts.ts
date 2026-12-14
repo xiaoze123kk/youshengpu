@@ -22,7 +22,7 @@ export interface ScoreDocument {
 }
 export type ImportPhase = 'reading' | 'validating' | 'saving' | 'rendering' | 'preparingAudio' | 'ready' | 'cancelled' | 'failed';
 export interface BatchImportItem {name:string;status:'pending'|'reading'|'validating'|'saving'|'saved'|'failed'|'cancelled';document?:ScoreDocument;duplicate?:boolean;error?:string;}
-export interface ImportState {operationId: number; phase: ImportPhase; error?: string; document?: ScoreDocument;batch?:BatchImportItem[];}
+export interface ImportState {operationId: number; phase: ImportPhase; error?: string; document?: ScoreDocument;duplicate?:boolean;batch?:BatchImportItem[];}
 export interface MusicPosition {
   performanceIndex: number;
   sessionId: string;

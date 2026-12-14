@@ -21,7 +21,7 @@ export interface ImportDependencies<P,S> {
   token?:()=>string;
   registry?:ImportRegistry;
 }
-interface Operation {id:number;controller:AbortController;sourceToken?:string;sourceId?:string;saved?:ScoreDocument;activating:boolean;batch?:BatchImportItem[];}
+interface Operation {id:number;controller:AbortController;sourceToken?:string;sourceId?:string;saved?:ScoreDocument;duplicate?:boolean;activating:boolean;batch?:BatchImportItem[];}
 const failure=(error:unknown)=>error instanceof Error?error.message:'打开曲谱失败';
 const maxSize=20*1024*1024;
 
@@ -111,7 +111,7 @@ export class ImportCoordinator<P,S> {
   }
   private emit(operation:Operation,phase:ImportPhase,error?:string){
     if(this.disposed||this.current!==operation)return;
-    this.dependencies.publish({operationId:operation.id,phase,...(error?{error}:{}),...(operation.saved?{document:operation.saved}:{}),...(operation.batch?{batch:operation.batch.map(item=>({...item}))}:{})});
+    this.dependencies.publish({operationId:operation.id,phase,...(error?{error}:{}),...(operation.saved?{document:operation.saved}:{}),...(operation.duplicate?{duplicate:true}:{}),...(operation.batch?{batch:operation.batch.map(item=>({...item}))}:{})});
   }
   private async run(read:(operation:Operation)=>Promise<ImportInput|null>,save:boolean):Promise<void>{
     if(this.disposed)return;
@@ -133,7 +133,8 @@ export class ImportCoordinator<P,S> {
       if(save){
         this.emit(operation,'saving');
         const saved=await this.dependencies.repository.save(input,{title:result.title,capabilities:result.capabilities},operation.controller.signal);
-        operation.saved=saved.document;this.check(operation);
+        operation.saved=saved.document;operation.duplicate=saved.duplicate;this.check(operation);
+        if(saved.duplicate){this.emit(operation,'ready');return;}
       }
       const activate=async()=>{
         this.check(operation);

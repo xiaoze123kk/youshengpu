@@ -28,8 +28,8 @@ test('多文件含损坏文件继续导入、重复提示，刷新后保留真�
  await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
  const buffer=await readFile('public/samples/afternoon.gp');
  await page.getByLabel('导入本地曲谱文件').setInputFiles([{name:'afternoon.gp',mimeType:'application/octet-stream',buffer},{name:'broken.gp',mimeType:'application/octet-stream',buffer:Buffer.from('broken')},{name:'duplicate.gp',mimeType:'application/octet-stream',buffer}]);
- await expect(page.getByText('导入完成：成功 2 个，失败 1 个，取消 0 个',{exact:true})).toBeVisible();
- await expect(page.getByText('曲库中已有，已保留',{exact:true})).toBeVisible();
+ await expect(page.getByText('导入完成：成功 1 个，重复 1 个，失败 1 个，取消 0 个',{exact:true})).toBeVisible();
+ await expect(page.getByText('曲库中已有，已跳过',{exact:true})).toBeVisible();
  await page.screenshot({path:'artifacts/import-batch-results.png',fullPage:true});
  await page.reload();await libraryReady(page);
  await page.getByRole('searchbox',{name:'搜索曲名或歌手'}).fill('午后散步');

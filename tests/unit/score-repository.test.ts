@@ -52,14 +52,61 @@ describe('原始曲谱原子仓储',()=>{
     expect(await restarted.list()).toEqual([{id:result.document.id,status:'available',document:result.document}]);
     expect(await sha256(input.bytes)).toBe(await hash(input.bytes));
   });
-  it('相同format+sha并发只存一条，相同来源新内容和不同format分开保留',async()=>{
+  it('相同format+sha并发只存一条，同一来源内容变化仍判重，不同format分开保留',async()=>{
     const {repo,storage}=setup();const source={kind:'yopu' as const,originalName:'6PMV0bzp.yopu.json',sourceId:'6PMV0bzp',sourceUrl:'https://yopu.co/view/6PMV0bzp'};
     const a={...original(1,'yopu'),source,name:source.originalName};
     const [first,second]=await Promise.all([repo.save(a,details,signal()),repo.save(a,details,signal())]);
     expect(second).toEqual({...first,duplicate:true});
-    const changed=await repo.save({...a,bytes:new Uint8Array([4,5])},details,signal());expect(changed.document.id).not.toBe(first.document.id);
-    await repo.save(original(),details,signal());expect((await repo.list()).length).toBe(3);
+    const changed=await repo.save({...a,bytes:new Uint8Array([4,5])},details,signal());expect(changed).toEqual({...first,duplicate:true});
+    await repo.save(original(),details,signal());expect((await repo.list()).length).toBe(2);
     expect(await storage.listDirectories('staging')).toEqual([]);
+  });
+  it('重启后相同来源仍判重，不写暂存或覆盖原文件，同名不同来源仍可导入',async()=>{
+    const {repo,storage}=setup(),source={kind:'yopu' as const,originalName:'song.json',sourceId:'6PMV0bzp',sourceUrl:'https://yopu.co/view/6PMV0bzp'};
+    const first=await repo.save({...original(1,'yopu'),name:source.originalName,source},details,signal());
+    const restarted=new ScoreRepository(storage,{parserVersion:'new',hash});await restarted.recover();
+    const create=vi.spyOn(storage,'createDirectory');
+    const duplicate=await restarted.save({...original(2,'yopu'),name:'renamed.json',source},details,signal());
+    expect(duplicate).toEqual({...first,duplicate:true});expect(create).not.toHaveBeenCalled();
+    const second=await restarted.save({...original(3,'yopu'),name:source.originalName,source:{...source,sourceId:'wXmgLLzp',sourceUrl:'https://yopu.co/view/wXmgLLzp'}},details,signal());
+    expect(second.duplicate).toBe(false);expect((await restarted.list()).length).toBe(2);
+  });
+  it('本地文件改名仍按内容判重，同名但内容不同不误拦截',async()=>{
+    const {repo}=setup(),first=await repo.save(original(),details,signal());
+    expect(await repo.save({...original(),name:'renamed.gp'},details,signal())).toEqual({...first,duplicate:true});
+    expect((await repo.save(original(2),details,signal())).duplicate).toBe(false);
+  });
+  it('来源判重只读其他曲谱的元数据，不逐首重读完整原文件',async()=>{
+    const {repo,storage}=setup(),source={kind:'yopu' as const,originalName:'song.json',sourceId:'6PMV0bzp',sourceUrl:'https://yopu.co/view/6PMV0bzp'};
+    const other=await repo.save({...original(1,'yopu'),name:source.originalName,source},details,signal());
+    storage.directories.add('scores/invalid');const read=vi.spyOn(storage,'readBytes');
+    await repo.save({...original(2,'yopu'),name:source.originalName,source:{...source,sourceId:'wXmgLLzp',sourceUrl:'https://yopu.co/view/wXmgLLzp'}},details,signal());
+    expect(read.mock.calls.some(([path])=>path===other.document.originalRef)).toBe(false);
+  });
+  it('损坏元数据和已标记不可用的旧来源不冒充可用重复谱，仍允许保存完整新包',async()=>{
+    for(const damage of ['metadata','marker','missing']){
+      const {repo,storage}=setup(),source={kind:'yopu' as const,originalName:'song.json',sourceId:'6PMV0bzp',sourceUrl:'https://yopu.co/view/6PMV0bzp'};
+      const input={...original(1,'yopu'),name:source.originalName,source},first=await repo.save(input,details,signal());
+      if(damage==='metadata')storage.files.set(`scores/${first.document.id}/document.json`,Uint8Array.of(255));
+      else if(damage==='marker')await repo.markUnavailable(first.document.id,'损坏');else storage.files.delete(first.document.originalRef);
+      const recovered=await repo.save({...input,bytes:Uint8Array.of(9,8,7)},details,signal());
+      expect(recovered.duplicate).toBe(false);expect(recovered.document.id).not.toBe(first.document.id);
+    }
+  });
+  it('来源判重途中取消不会保存或返回重复成功',async()=>{
+    const {repo,storage}=setup(),source={kind:'yopu' as const,originalName:'song.json',sourceId:'6PMV0bzp',sourceUrl:'https://yopu.co/view/6PMV0bzp'};
+    const input={...original(1,'yopu'),name:source.originalName,source},first=await repo.save(input,details,signal()),controller=new AbortController(),read=storage.readBytes.bind(storage);
+    vi.spyOn(storage,'readBytes').mockImplementation(async path=>{const value=await read(path);if(path===`scores/${first.document.id}/document.json`)controller.abort();return value;});
+    await expect(repo.save({...input,bytes:Uint8Array.of(4)},details,controller.signal)).rejects.toThrow('取消');
+    expect(await storage.listDirectories('staging')).toEqual([]);expect((await storage.listDirectories('scores')).length).toBe(1);
+  });
+  it('两个仓储经平台锁并发导入同一来源不同数据包只保留一份',async()=>{
+    const storage=new MemoryStorage() as MemoryStorage&Required<Pick<AtomicStorageGateway,'withExclusiveAccess'>>;let tail:Promise<unknown>=Promise.resolve();
+    storage.withExclusiveAccess=<T>(work:()=>Promise<T>)=>{const task=tail.then(work,work);tail=task.catch(()=>{});return task;};
+    const first=new ScoreRepository(storage,{parserVersion:'1',hash}),second=new ScoreRepository(storage,{parserVersion:'1',hash});
+    const source={kind:'yopu' as const,originalName:'song.json',sourceId:'6PMV0bzp',sourceUrl:'https://yopu.co/view/6PMV0bzp'},input={...original(1,'yopu'),name:source.originalName,source};
+    const results=await Promise.all([first.save(input,details,signal()),second.save({...input,bytes:Uint8Array.of(4,5)},details,signal())]);
+    expect(results.map(result=>result.duplicate)).toEqual([false,true]);expect(results[0].document.id).toBe(results[1].document.id);expect((await first.list()).length).toBe(1);
   });
   it('取消、写入失败、校验失败和提交失败不产生正式记录，串行锁失败后仍可使用',async()=>{
     for(const failure of ['abort','write','corrupt','commit']){
