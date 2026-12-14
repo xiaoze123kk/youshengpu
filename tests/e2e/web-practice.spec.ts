@@ -59,6 +59,9 @@ test('连续谱页在定位与播放时跟随引擎，高亮可见且不误暂�
  await page.getByRole('button',{name:'暂停',exact:true}).click();
  const marker=await page.locator('.reader-current-beat').boundingBox(),region=await page.locator('.reader-view').boundingBox();
  expect(marker!.y).toBeGreaterThanOrEqual(region!.y-1);expect(marker!.y+marker!.height).toBeLessThanOrEqual(region!.y+region!.height+1);
+ await expect(page.locator('.reader-current-bar')).toHaveCount(1);
+ const bar=await page.locator('.reader-current-bar').boundingBox();expect(bar).toBeTruthy();
+ expect(bar!.width).toBeGreaterThan(marker!.width);expect(bar!.x).toBeLessThanOrEqual(marker!.x+1);expect(bar!.x+bar!.width).toBeGreaterThanOrEqual(marker!.x+marker!.width-1);
  expect((await diagnostics()).followMode).toBe('following');
  expect((await diagnostics()).state.sessionId).toBe(before.state.sessionId);
  await expect(page.getByText('已暂停跟随',{exact:true})).toBeHidden();

@@ -155,6 +155,17 @@ describe('真实谱页React承载',()=>{
   expect(cursor.style.left).toBe('30px');expect(cursor.style.width).toBe('40px');expect(test.container.querySelector('g.b1.reader-note-current')).toBeTruthy();
   fireEvent.click(test.getByLabelText('跳到第 1 小节第 1 拍'));expect(test.onHit.mock.calls[0][0].beatId).toBe('1');
  });
+ it('播放时同时显示覆盖当前小节的区域和指向当前音符的指针',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  snapshot.beats[0]={...snapshot.beats[0],barBounds:{x:12,y:20,width:180,height:90}};
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  const bar=test.container.querySelector<HTMLElement>('.reader-current-bar')!;
+  expect(bar).toBeTruthy();
+  expect(bar.style.left).toBe('12px');expect(bar.style.top).toBe('20px');
+  expect(bar.style.width).toBe('180px');expect(bar.style.height).toBe('90px');
+  const beat=test.container.querySelector<HTMLElement>('.reader-current-beat')!;
+  expect(beat).toBeTruthy();expect(beat.style.left).toBe('30px');expect(beat.style.width).toBe('40px');
+ });
  it('申请单页尺寸，显示完整页组；谱面点击与空白分开',()=>{
   const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...test.props,snapshot:layout(request)}));
   expect(test.getAllByRole('article')).toHaveLength(2);expect(test.getByLabelText('第 1 页曲谱')).toBeTruthy();

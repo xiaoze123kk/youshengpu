@@ -50,6 +50,8 @@ export interface BeatGeometry {
   voiceIndex: number;
   beatIndex: number;
   bounds: LayoutRect;
+  /** Bounds covering the complete visible master bar for bar-level playback tint. */
+  barBounds?: LayoutRect;
   /** Some tied continuations have no glyph or hit target, but still have a playback span. */
   cursorBounds?: LayoutRect;
 }

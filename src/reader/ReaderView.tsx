@@ -170,15 +170,15 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   <div className="reader-pages" style={{zoom:previewRatio}}>{groups.map((group,index)=>{
    const geometry=measureSpread(group.map(index=>committed!.pages[index]),committed?.snapshot.beats??[]);
    return <div key={index} className="reader-spread" data-first-page={group[0]??0} data-columns={info.columns} data-page-count={group.length} style={{'--reader-paper-width':`${committed?.snapshot.width??0}px`} as React.CSSProperties}>
-    {committed&&group.map((index,column)=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={props.continuous?geometry.height:committed.dimensions.height} contentOffset={props.continuous?geometry.offsets[column]:0} continuous={props.continuous} activeBeat={activeBeat&&committed.pages[index].barIndices.includes(activeBeat.barIndex)?activeBeat:null} disabled={blocked} onHit={submitHit}/>)}
+   {committed&&group.map((index,column)=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={props.continuous?geometry.height:committed.dimensions.height} contentOffset={props.continuous?geometry.offsets[column]:0} continuous={props.continuous} activeBeat={activeBeat&&committed.pages[index].barIndices.includes(activeBeat.barIndex)?activeBeat:null} activeBarIndex={currentPosition?.barIndex??null} disabled={blocked} onHit={submitHit}/>)}
    </div>;
   })}</div>
   {info.notice&&<p className="reader-layout-notice" role="status">{info.notice}</p>}
  </div>;
 });
 
-interface PaperProps {snapshot:LayoutSnapshot;page:ReaderPage;height:number;contentOffset:number;continuous?:boolean;activeBeat:BeatGeometry|null;disabled:boolean;onHit(hit:ReaderHit):void;}
-const Paper=memo(function Paper({snapshot,page,height,contentOffset,continuous,activeBeat,disabled,onHit}:PaperProps){
+interface PaperProps {snapshot:LayoutSnapshot;page:ReaderPage;height:number;contentOffset:number;continuous?:boolean;activeBeat:BeatGeometry|null;activeBarIndex:number|null;disabled:boolean;onHit(hit:ReaderHit):void;}
+const Paper=memo(function Paper({snapshot,page,height,contentOffset,continuous,activeBeat,activeBarIndex,disabled,onHit}:PaperProps){
  const content=useRef<HTMLDivElement>(null),rangeHeight=page.bottom-page.top;
  const fragments=useMemo(()=>snapshot.fragments.filter(fragment=>fragment.bounds.y<page.bottom&&fragment.bounds.y+fragment.bounds.height>page.top),[snapshot,page]);
  const beats=useMemo(()=>snapshot.beats.filter(beat=>page.barIndices.includes(beat.barIndex)&&beat.bounds.width>0&&beat.bounds.height>0),[snapshot,page]);
@@ -188,11 +188,13 @@ const Paper=memo(function Paper({snapshot,page,height,contentOffset,continuous,a
   const hit=hitTestPage(snapshot,page,point,beatId);if(hit)onHit(hit);
  };
  const selected=activeBeat&&page.barIndices.includes(activeBeat.barIndex)?activeBeat:null;
+ const currentBar=activeBarIndex!==null&&page.barIndices.includes(activeBarIndex)?snapshot.beats.find(beat=>beat.barIndex===activeBarIndex&&beat.barBounds)?.barBounds:null;
  const cursor=selected?.cursorBounds??selected?.bounds;
  return <article className="reader-paper" aria-label={`第 ${page.index+1} 页曲谱`} style={{width:snapshot.width,height}} onClick={event=>pointer(event)} data-page-index={page.index}>
   <div ref={content} className="reader-page-content" style={{width:snapshot.width,top:contentOffset,minHeight:continuous?rangeHeight:height}}>
    <div className="reader-page-slice at-surface at" style={{height:rangeHeight}}>
     {fragments.map(fragment=><div key={fragment.id} className="reader-fragment" style={{left:fragment.bounds.x,top:fragment.bounds.y-page.top,width:fragment.bounds.width,height:fragment.bounds.height}} dangerouslySetInnerHTML={{__html:fragment.svg}}/>)}
+    {currentBar&&<div className="reader-current-bar" aria-hidden="true" style={{left:currentBar.x,top:currentBar.y-page.top,width:currentBar.width,height:currentBar.height}}/>}
     {selected&&cursor&&<div className="reader-current-beat" aria-hidden="true" data-beat-id={selected.id} style={{left:cursor.x,top:cursor.y-page.top,width:cursor.width,height:cursor.height}}/>}
     {beats.map(beat=><button key={beat.id} type="button" className="reader-beat-hit" aria-label={`跳到第 ${beat.barIndex+1} 小节${beat.notation==='numbered'?'简谱':''}第 ${beat.beatIndex+1} 拍`} disabled={disabled} data-beat-id={beat.id} data-current-beat={selected?.id===beat.id} style={{left:beat.bounds.x,top:beat.bounds.y-page.top,width:beat.bounds.width,height:beat.bounds.height}} onClick={event=>{event.stopPropagation();if(disabled)return;if(event.detail!==0){pointer(event,beat.id);return;}const point={x:beat.bounds.x+beat.bounds.width/2,y:beat.bounds.y+beat.bounds.height/2};const hit=hitTestPage(snapshot,page,point,beat.id);if(hit)onHit(hit);}}/>)}
    </div>
