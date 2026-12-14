@@ -32,10 +32,12 @@ export class PracticeEngine {
  private position(current:Active):MusicPosition {
   const {api,sessionId,prepared}=current,tick=api.tickPosition;
   const performed=locatePerformanceStep(current.order,tick);
-  const beat=api.tickCache?.findBeat(new Set([prepared.selectedTrack]),tick)?.beat;
+  const lookup=api.tickCache?.findBeat(new Set([prepared.selectedTrack]),tick),beat=lookup?.beat;
+  const playbackCursor=lookup&&Number.isFinite(lookup.start)&&Number.isFinite(lookup.end)&&lookup.end>lookup.start?
+   {beatId:String(lookup.beat.id),startTick:lookup.start,endTick:lookup.end,...(lookup.cursorMode===1&&lookup.nextBeat?{nextBeatId:String(lookup.nextBeat.beat.id)}:{})}:undefined;
   return {sessionId,playbackTick:tick,milliseconds:api.timePosition,duration:current.duration,trackIndex:prepared.selectedTrack,
    staffIndex:beat?.voice.bar.staff.index??0,barIndex:performed?.barIndex??0,voiceIndex:beat?.voice.index??0,beatIndex:beat?.index??0,
-   occurrenceIndex:performed?.occurrenceIndex??0,performanceIndex:performed?.performanceIndex??0};
+   occurrenceIndex:performed?.occurrenceIndex??0,performanceIndex:performed?.performanceIndex??0,...(playbackCursor?{playbackCursor}:{})};
  }
  async activate(prepared:PreparedScore,sessionId:string,signal:AbortSignal,onPhase:(phase:'rendering'|'preparingAudio')=>void):Promise<void> {
   this.stopActive();if(signal.aborted)throw new Error('打开已取消');

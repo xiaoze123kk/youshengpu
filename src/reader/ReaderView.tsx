@@ -6,6 +6,7 @@ import type {ReaderLayoutRequest,ReaderMode} from './layout-scheduler';
 import {startReaderAutoScroll} from './auto-scroll';
 import {lineMotion,lineScrollTarget,moveReaderLine,type LinePosition} from './line-follow';
 import {performedLineSpan,continuousScrollTarget} from './continuous-follow';
+import {playbackCursorX} from './playback-cursor';
 import './reader.css';
 
 export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;}
@@ -128,6 +129,18 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  const infoKey=JSON.stringify(info),publishedInfo=useRef('');
  useEffect(()=>{if(infoKey!==publishedInfo.current){publishedInfo.current=infoKey;callbacks.current.onPageInfo?.(info);}},[infoKey]);
  const activeBeat=committed?.snapshot.beats.find(beat=>currentPosition&&(beat.trackIndex===undefined||beat.trackIndex===currentPosition.trackIndex)&&(beat.staffIndex===undefined||beat.staffIndex===currentPosition.staffIndex)&&beat.barIndex===currentPosition.barIndex&&beat.voiceIndex===currentPosition.voiceIndex&&beat.beatIndex===currentPosition.beatIndex)??null;
+ // Move only the overlay on position events. SVG fragments and hit targets stay memoized.
+ useLayoutEffect(()=>{
+  const node=viewport.current!,marker=node.querySelector<HTMLElement>('.reader-current-beat');
+  if(!marker||!activeBeat||!committed)return;
+  const reduced=Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  marker.style.left=`${playbackCursorX(committed.snapshot,activeBeat,currentPosition,reduced)}px`;
+  marker.style.width=currentPosition?.playbackCursor?'2px':`${(activeBeat.cursorBounds??activeBeat.bounds).width}px`;
+  if(props.followMode==='following'&&!blocked&&props.continuous){
+   const rect=marker.getBoundingClientRect(),bounds=node.getBoundingClientRect();
+   if(rect.left<bounds.left)node.scrollLeft+=rect.left-bounds.left;else if(rect.right>bounds.right)node.scrollLeft+=rect.right-bounds.right;
+  }
+ },[currentPosition,activeBeat,committed,first,previewRatio,props.followMode,props.continuous,blocked]);
  useEffect(()=>{
   const node=viewport.current!;node.querySelectorAll('.reader-note-current').forEach(group=>group.classList.remove('reader-note-current'));
   if(!activeBeat)return;

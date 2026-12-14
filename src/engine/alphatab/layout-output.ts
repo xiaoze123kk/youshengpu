@@ -44,7 +44,9 @@ export class LayoutOutput {
       const beat=bounds.beat;
       const barSource=master.realBounds.w>0&&master.realBounds.h>0?master.realBounds:master.visualBounds;
       const barBounds:LayoutRect={x:barSource.x,y:barSource.y,width:barSource.w,height:barSource.h};
-      return [{id:String(beat.id),trackIndex:beat.voice.bar.staff.track.index,staffIndex:beat.voice.bar.staff.index,...(beat.voice.bar.staff.showNumbered?{notation:'numbered' as const}:{}),barIndex:beat.voice.bar.index,voiceIndex:beat.voice.index,beatIndex:beat.index,bounds:{x,y,width:Math.max(0,right-x),height:bottom-y},barBounds,...(cursorBounds?{cursorBounds}:{})}];
+      const startX=Math.max(line.x,Math.min(line.x+line.w,Number.isFinite(bounds.onNotesX)?bounds.onNotesX:x));
+      const playbackBounds={startX,endX:Math.max(startX,Math.min(line.x+line.w,bounds.realBounds.x+bounds.realBounds.w))};
+      return [{id:String(beat.id),trackIndex:beat.voice.bar.staff.track.index,staffIndex:beat.voice.bar.staff.index,...(beat.voice.bar.staff.showNumbered?{notation:'numbered' as const}:{}),barIndex:beat.voice.bar.index,voiceIndex:beat.voice.index,beatIndex:beat.index,bounds:{x,y,width:Math.max(0,right-x),height:bottom-y},barBounds,playbackBounds,...(cursorBounds?{cursorBounds}:{})}];
     }))));
     this.published=true;
     this.publish({...this.request,width:Math.max(...parts.map(p=>p.totalWidth)),height:Math.max(...parts.map(p=>p.totalHeight)),systems,beats,fragments:[...this.fragments.values()].sort((a,b)=>a.bounds.y-b.bounds.y||a.bounds.x-b.bounds.x)});

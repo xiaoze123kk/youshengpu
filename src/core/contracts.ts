@@ -35,6 +35,8 @@ export interface MusicPosition {
   voiceIndex: number;
   beatIndex: number;
   occurrenceIndex: number;
+  /** Current occurrence's engine tick span; nextBeatId is omitted at repeats/jumps. */
+  playbackCursor?: {beatId:string;startTick:number;endTick:number;nextBeatId?:string;};
 }
 export interface PerformanceStep {
   performanceIndex:number;barIndex:number;occurrenceIndex:number;startTick:number;endTick:number;
@@ -54,6 +56,8 @@ export interface BeatGeometry {
   barBounds?: LayoutRect;
   /** Some tied continuations have no glyph or hit target, but still have a playback span. */
   cursorBounds?: LayoutRect;
+  /** Engine note anchor and actual beat end, independent of glyph/hit width. */
+  playbackBounds?: {startX:number;endX:number;};
 }
 export interface RenderFragment {id: string; bounds: LayoutRect; svg: string;}
 export interface LayoutSnapshot {

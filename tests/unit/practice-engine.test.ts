@@ -89,6 +89,18 @@ it('准备超时和外部取消均拒绝，不能留下活跃播放器',async()=
  const controller=new AbortController();loading=engine.activate(prepared(),'abort',controller.signal,()=>{});controller.abort();await expect(loading).rejects.toThrow('取消');expect(engine.snapshot()).toBeNull();
 });
 const layoutRequest={sessionId:'layout',revision:2,width:480,height:600,scale:1.25,mode:'single' as const};
+it('连续指针携带引擎本遍起止tick和实际下一拍，跳转前只走到当前拍末端',async()=>{
+ const {engine,states}=setup(),loading=engine.activate(prepared(),'cursor',new AbortController().signal,()=>{}),api=fixture.apis[0];
+ const lookup={beat:{id:10,index:0,voice:{index:0,bar:{staff:{index:0}}}},start:200,end:300,nextBeat:{beat:{id:11}},cursorMode:1};
+ api.tickCache.findBeat=()=>lookup;api.tickPosition=250;api.finish();await loading;
+ expect(states.at(-1).position.playbackCursor).toEqual({beatId:'10',startTick:200,endTick:300,nextBeatId:'11'});
+ lookup.cursorMode=3;api.playerPositionChanged.emit({endTime:1000});
+ expect(states.at(-1).position.playbackCursor).toEqual({beatId:'10',startTick:200,endTick:300});
+ lookup.cursorMode=1;lookup.nextBeat=null as any;api.playerPositionChanged.emit({endTime:1000});expect(states.at(-1).position.playbackCursor.nextBeatId).toBeUndefined();
+ lookup.end=200;api.playerPositionChanged.emit({endTime:1000});expect(states.at(-1).position.playbackCursor).toBeUndefined();
+ lookup.start=NaN;api.playerPositionChanged.emit({endTime:1000});expect(states.at(-1).position.playbackCursor).toBeUndefined();
+ lookup.start=200;lookup.end=NaN;api.playerPositionChanged.emit({endTime:1000});expect(states.at(-1).position.playbackCursor).toBeUndefined();
+});
 it('弹唱在启动前完全静音，暂停继续与恢复保留运行方式，听谱显式恢复音量',async()=>{
  const {engine,states}=setup();const loading=engine.activate(prepared(),'silent',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
  api.onPlay=()=>expect([api.masterVolume,api.metronomeVolume,api.countInVolume]).toEqual([0,0,0]);

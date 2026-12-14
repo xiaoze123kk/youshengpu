@@ -20,6 +20,20 @@ function setup(continuous=false){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
+ it('同拍引擎tick更新直接移动指针，保留SVG与点击区域，不另设音乐计时器',()=>{
+  const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  snapshot.beats[0]={...snapshot.beats[0],playbackBounds:{startX:35,endX:120}};
+  snapshot.beats.push({...snapshot.beats[0],id:'next',beatIndex:1,playbackBounds:{startX:135,endX:200}});
+  const props={...test.props,snapshot,position:{...position(0),playbackCursor:{beatId:'1',startTick:0,endTick:400,nextBeatId:'next'}}};
+  test.rerender(React.createElement(ReaderView,props));
+  const marker=test.container.querySelector<HTMLElement>('.reader-current-beat')!,svg=test.container.querySelector('svg'),hit=test.getByLabelText('跳到第 1 小节第 1 拍');
+  expect(marker.style.left).toBe('35px');
+  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:200}}));
+  expect(marker.style.left).toBe('85px');expect(marker.style.width).toBe('2px');expect(marker.dataset.beatId).toBe('1');
+  expect(test.container.querySelector('svg')).toBe(svg);expect(test.getByLabelText('跳到第 1 小节第 1 拍')).toBe(hit);expect(hit.style.left).toBe('30px');
+  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:300},scale:1.5}));expect(marker.style.left).toBe('110px');
+  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:100}}));expect(marker.style.left).toBe('60px');
+ });
  it('弹唱的手动翻页仍移动到目标页组并暂停，减少动态效果时同拍保持静止',()=>{
   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
   vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(232);

@@ -9,6 +9,19 @@ function setup(){
 }
 const fragment={id:'a',x:0,y:0,width:100,height:130,totalWidth:100,totalHeight:130,renderResult:'<svg/>'};
 describe('公开引擎分片收集',()=>{
+ it('提供音符对齐坐标和实际拍末端作为连续指针跨度，独立于可点击区域',()=>{
+  const {renderer,publish,output}=setup();output.begin('cursor',1);
+  Object.assign(renderer.boundsLookup.staffSystems[0].bars[0].bars[0].beats[0],{onNotesX:12});
+  renderer.partialLayoutFinished.emit(fragment);renderer.partialRenderFinished.emit(fragment);renderer.postRenderFinished.emit();
+  expect(publish.mock.calls[0][0].beats[0].playbackBounds).toEqual({startX:12,endX:45});
+ });
+ it('指针对齐坐标限制在谱行边界内',()=>{
+  const {renderer,publish,output}=setup();output.begin('cursor-edge',1);
+  Object.assign(renderer.boundsLookup.staffSystems[0].bars[0].bars[0].beats[0],{onNotesX:120});
+  Object.assign(renderer.boundsLookup.staffSystems[0].bars[0].bars[0].beats[0].beat.voice.bar.staff,{showNumbered:true});
+  renderer.partialLayoutFinished.emit(fragment);renderer.partialRenderFinished.emit(fragment);renderer.postRenderFinished.emit();
+  expect(publish.mock.calls[0][0].beats[0].playbackBounds).toEqual({startX:100,endX:100});
+ });
  it('请求完整分片，几何与SVG都完成后才提交',()=>{
   const {renderer,publish,output}=setup();output.begin('s',3);renderer.preRender.emit(false);
   renderer.partialLayoutFinished.emit(fragment);expect(renderer.renderResult).toHaveBeenCalledWith('a');
