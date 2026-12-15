@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 test('看谱自动滚动可调速、暂停、到底停止，返回列表后不再继续',async({page})=>{
  await page.goto('/');
  await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
- await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible({timeout:30000});
  await page.getByLabel('滚动方式',{exact:true}).selectOption('free');
  const region=page.getByRole('region',{name:'曲谱阅读区'}),start=page.getByRole('button',{name:'自动滚动',exact:true}),pause=page.getByRole('button',{name:'暂停滚动',exact:true});
  await expect(start).toBeEnabled({timeout:30000});

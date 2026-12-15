@@ -1,4 +1,4 @@
-import {AlphaTabApi,Environment,NotationElement,StaveProfile,synth} from '@coderline/alphatab';
+import {AlphaTabApi,Environment,NotationElement,StaveProfile,SystemsLayoutMode,synth} from '@coderline/alphatab';
 import type {LayoutSnapshot,MusicPosition,PerformanceStep} from '../../core/contracts';
 import type {PreparedScore} from './prepare-score';
 import {LayoutOutput} from './layout-output';
@@ -11,6 +11,7 @@ import {readerNotationElements} from './notation-visibility';
 import {buildPerformanceOrder,locatePerformanceStep,performanceBeatTick} from './performance-order';
 import {bindDisplayScore} from './display-score';
 import type {ReaderLayoutRequest} from '../../reader/layout-scheduler';
+import {splitRouteSystems} from '../../reader/scroll-route';
 
 export type TransportMode='audible'|'singAlong';
 export interface EngineState {sessionId:string|null;ready:boolean;playing:boolean;position:MusicPosition|null;speed:number;transport:TransportMode;finished:boolean;}
@@ -111,7 +112,7 @@ export class PracticeEngine {
   const current=this.active;if(!current||current.sessionId!==request.sessionId)throw new Error('排版会话已过期');
   await current.ready;if(this.active!==current)throw new Error('排版会话已过期');
   if(current.layoutResolve)throw new Error('上一项排版尚未结束');
-  return new Promise<LayoutSnapshot>((resolve,reject)=>{
+  const render=()=>new Promise<LayoutSnapshot>((resolve,reject)=>{
    const clear=()=>{current.layoutResolve=null;current.layoutReject=null;};
    current.layoutResolve=layout=>{clear();resolve(layout);};current.layoutReject=error=>{clear();reject(error);};
    try{
@@ -120,6 +121,17 @@ export class PracticeEngine {
     current.revision=request.revision;current.output.begin(request.sessionId,request.revision);current.api.render();
    }catch(error){current.layoutReject?.(error instanceof Error?error:new Error(String(error)));}
   });
+  current.api.settings.display.systemsLayoutMode=SystemsLayoutMode.Automatic;
+  const natural=await render();
+  if(request.flow!=='scroll-route')return natural;
+  if(this.active!==current)throw new Error('排版会话已过期');
+  const counts=splitRouteSystems(natural.systems,current.order);
+  if(counts.length===natural.systems.length)return natural;
+  const score=current.prepared.displayScore??current.prepared.score,track=score.tracks[current.prepared.selectedTrack],original=track.systemsLayout;
+  try{
+   track.systemsLayout=counts;current.api.settings.display.systemsLayoutMode=SystemsLayoutMode.UseModelLayout;
+   return await render();
+  }finally{track.systemsLayout=original;}
  }
  private setTransport(transport:TransportMode){
   const current=this.active;if(!current)return;

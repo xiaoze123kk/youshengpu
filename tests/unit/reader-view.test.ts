@@ -40,31 +40,10 @@ describe('真实谱页React承载',()=>{
   vi.spyOn(HTMLElement.prototype,'offsetTop','get').mockImplementation(function(this:HTMLElement){return Number(this.dataset.firstPage||0)*116;});
   vi.stubGlobal('matchMedia',vi.fn(()=>({matches:true})));vi.stubGlobal('requestAnimationFrame',vi.fn());
   const order=[0,1,2,3].map((barIndex,performanceIndex)=>({barIndex,performanceIndex,occurrenceIndex:0,startTick:performanceIndex*100,endTick:(performanceIndex+1)*100}));
-  const props={...test.props,snapshot,lineFollow:true,singAlongMotion:'continuous' as const,performanceOrder:order,followPlaying:true};
+  const props={...test.props,snapshot,lineFollow:true,performanceOrder:order,followPlaying:true};
   test.rerender(React.createElement(ReaderView,props));const region=test.getByRole('region'),before=region.scrollTop;
   test.rerender(React.createElement(ReaderView,{...props,position:{...position(0),playbackTick:20}}));expect(region.scrollTop).toBe(before);expect(requestAnimationFrame).not.toHaveBeenCalled();
   act(()=>test.ref.current!.turn(1));expect(region.scrollTop).toBe(232);expect(test.onManualNavigation).toHaveBeenCalled();
- });
- it('连续跟谱在同一拍内随引擎tick移动，程序滚动不暂停，反复及恢复立即定位',()=>{
-  const test=setup(true);act(()=>resize(600,1200));
-  const request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),region=test.getByRole('region');
-  vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(500);vi.spyOn(HTMLElement.prototype,'scrollHeight','get').mockReturnValue(2000);
-  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
-   const width=snapshot.width,top=this.classList.contains('reader-view')?0:this.classList.contains('reader-current-beat')?410-region.scrollTop:-region.scrollTop;
-   return {x:0,y:top,left:0,top,right:width,bottom:top+30,width,height:30,toJSON(){}};
-  });
-  let pending:FrameRequestCallback=()=>{};vi.stubGlobal('requestAnimationFrame',vi.fn(fn=>{pending=fn;return 1;}));vi.stubGlobal('cancelAnimationFrame',vi.fn());
-  const order=[0,1,2,3,2].map((barIndex,performanceIndex)=>({barIndex,performanceIndex,occurrenceIndex:performanceIndex===4?1:0,startTick:performanceIndex*100,endTick:(performanceIndex+1)*100}));
-  const props={...test.props,snapshot,lineFollow:true,singAlongMotion:'continuous' as const,performanceOrder:order,followPlaying:true,position:{...position(2),playbackTick:200}};
-  test.rerender(React.createElement(ReaderView,props));const start=region.scrollTop;expect(start).toBeGreaterThan(0);
-  test.onManualNavigation.mockClear();
-  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:225}}));
-  act(()=>{pending(0);pending(180);});expect(region.scrollTop).toBeGreaterThan(start);fireEvent.scroll(region);expect(test.onManualNavigation).not.toHaveBeenCalled();
-  const late=pending;test.rerender(React.createElement(ReaderView,{...props,followPlaying:false}));const paused=region.scrollTop;act(()=>late(360));expect(region.scrollTop).toBe(paused);
-  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,performanceIndex:4,occurrenceIndex:1,playbackTick:400}}));expect(region.scrollTop).toBe(start);
-  act(()=>late(540));expect(region.scrollTop).toBe(start);
-  test.rerender(React.createElement(ReaderView,{...props,position:{...props.position,playbackTick:250}}));
-  const manualFrame=pending;fireEvent.wheel(region);region.scrollTop=42;act(()=>manualFrame(900));expect(region.scrollTop).toBe(42);
  });
  it('同一音乐会话恢复到新引擎实例时重新提交布局，保留音乐位置和单调修订号',()=>{
   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
@@ -334,3 +313,37 @@ describe('连续滚动阅读',()=>{
  });
 });
 
+it('连续模式无指针及高亮，按像素滚动，播放器tick变化不驱动画面',()=>{
+ const test=setup(true);act(()=>resize(600,1200));
+ const request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),region=test.getByRole('region');
+ vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(300);vi.spyOn(HTMLElement.prototype,'scrollHeight','get').mockReturnValue(2000);
+ vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+  const top=this.classList.contains('reader-view')?0:-region.scrollTop;
+  return {x:0,y:top,left:0,top,right:snapshot.width,bottom:top+720,width:snapshot.width,height:720,toJSON(){}};
+ });
+ let pending:FrameRequestCallback=()=>{};vi.stubGlobal('requestAnimationFrame',vi.fn(fn=>{pending=fn;return 1;}));vi.stubGlobal('cancelAnimationFrame',vi.fn());
+ const order=[0,1,2,3].map((barIndex,performanceIndex)=>({barIndex,performanceIndex,occurrenceIndex:0,startTick:performanceIndex*100,endTick:(performanceIndex+1)*100}));
+ const onRouteState=vi.fn(),props={...test.props,snapshot,routeEnabled:true,routeRunning:true,routeSpeed:20,performanceOrder:order,onRouteState};
+ test.rerender(React.createElement(ReaderView,props));
+ props.snapshot={...snapshot,revision:test.onLayoutRequest.mock.calls.at(-1)![0].revision};test.rerender(React.createElement(ReaderView,props));
+ expect(test.container.querySelector('.reader-current-beat')).toBeNull();expect(test.container.querySelector('.reader-current-bar')).toBeNull();
+ act(()=>{pending(0);pending(100);});expect(region.scrollTop).toBe(2);
+ const before=region.scrollTop;test.rerender(React.createElement(ReaderView,{...props,position:{...position(3),playbackTick:350}}));expect(region.scrollTop).toBe(before);
+ fireEvent.scroll(region);expect(test.onManualNavigation).not.toHaveBeenCalled();
+ const late=pending;test.rerender(React.createElement(ReaderView,{...props,routeRunning:false}));act(()=>late(300));expect(region.scrollTop).toBe(before);
+ expect(test.container.querySelector('svg')).not.toBeNull();expect((test.getByLabelText('跳到第 1 小节第 1 拍') as HTMLButtonElement).disabled).toBe(false);
+ region.scrollTop=50;act(()=>test.ref.current!.returnToPosition());expect(region.scrollTop).toBeCloseTo(before);
+ expect(test.onLayoutRequest.mock.calls.at(-1)![0].flow).toBe('scroll-route');
+ test.rerender(React.createElement(ReaderView,{...props,routeEnabled:false,routeRunning:false}));
+ expect(test.onLayoutRequest.mock.calls.at(-1)![0].flow).toBe('normal');
+});
+
+it('连续路线缺失时报告原因且不启动滚动，不接受切换前的旧排版',()=>{
+ const test=setup(true),first=test.onLayoutRequest.mock.calls.at(-1)![0],onRouteError=vi.fn();
+ vi.stubGlobal('requestAnimationFrame',vi.fn());
+ const props={...test.props,routeEnabled:true,routeRunning:true,onRouteError,snapshot:layout(first)};
+ test.rerender(React.createElement(ReaderView,props));expect(onRouteError).not.toHaveBeenCalled();
+ const latest=test.onLayoutRequest.mock.calls.at(-1)![0];
+ test.rerender(React.createElement(ReaderView,{...props,snapshot:layout(latest)}));
+ expect(onRouteError).toHaveBeenCalledWith(expect.stringContaining('路线'));expect(requestAnimationFrame).not.toHaveBeenCalled();
+});

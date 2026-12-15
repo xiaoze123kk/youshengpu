@@ -12,13 +12,13 @@ const fixture=vi.hoisted(()=>{
   renderScore(score:any){this.renderer.renderScore(score,[0]);this.render();}
   render(){this.renderCalls++;this.host.append(document.createElement('svg'));if(throwRender)throw new Error('同步排版失败');}
   updateSettings(){}
-  finish(){this.renderer.output.publish({sessionId:this.renderer.output.session,revision:this.renderer.output.revision,systems:[],beats:[],fragments:[],width:300,height:300});this.isReadyForPlayback=true;this.midiLoaded.emit({endTime:1000});}
+  finish(systems:any[]=[]){this.renderer.output.publish({sessionId:this.renderer.output.session,revision:this.renderer.output.revision,systems,beats:[],fragments:[],width:300,height:300});this.isReadyForPlayback=true;this.midiLoaded.emit({endTime:1000});}
   play(){if(this.onPlay)this.onPlay();this.playerState=1;this.playerStateChanged.emit();}onPlay:(()=>void)|null=null;pause(){this.playerState=0;this.playerStateChanged.emit();}destroy(){this.destroyed=true;}
  }
  class Output {session='';revision=0;constructor(renderer:any,public publish:any){renderer.output=this;}begin(session:string,revision:number){this.session=session;this.revision=revision;}dispose(){}}
  return {apis,Api,Output,setThrow:(value:boolean)=>{throwRender=value;}};
 });
-vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,Environment:{defaultRenderers:[{effectBands:[{effect:{effectId:'EffectLyrics'},mode:2},{effect:{effectId:'EffectChordNames',placementCategory:2},mode:2}]}]},StaveProfile:{Default:0,Tab:1},NotationElement:{ScoreTitle:0,EffectLeftHandTap:40},synth:{PlayerState:{Playing:1}}}));
+vi.mock('@coderline/alphatab',()=>({AlphaTabApi:fixture.Api,Environment:{defaultRenderers:[{effectBands:[{effect:{effectId:'EffectLyrics'},mode:2},{effect:{effectId:'EffectChordNames',placementCategory:2},mode:2}]}]},StaveProfile:{Default:0,Tab:1},SystemsLayoutMode:{Automatic:0,UseModelLayout:1},NotationElement:{ScoreTitle:0,EffectLeftHandTap:40},synth:{PlayerState:{Playing:1}}}));
 vi.mock('../../src/engine/alphatab/layout-output',()=>({LayoutOutput:fixture.Output}));
 vi.mock('../../src/engine/alphatab/layout-notation',()=>({annotateLayout:(layout:unknown)=>layout}));
 vi.mock('../../src/engine/alphatab/chord-tab-notation',()=>({ChordTabNotation:class {setScore(){}apply(){}dispose(){}}}));
@@ -212,4 +212,21 @@ it('连续跟谱读取当前会话同一份展开演奏顺序，关闭后不遗�
  const loading=engine.activate(prepared(),'continuous',new AbortController().signal,()=>{}),api=fixture.apis[0];api.finish();await loading;
  const order=engine.performanceOrder();expect(order.length).toBeGreaterThan(0);expect(engine.performanceOrder()).toBe(order);
  expect(engine.performances(order[0].barIndex)).toContainEqual(order[0]);engine.close();expect(engine.performanceOrder()).toEqual([]);
+});
+
+it('连续滚动先保留自然分行，再按反复边界分行；退出恢复，唯一播放器及tick不变',async()=>{
+ const {engine}=setup(),score=prepared(),loading=engine.activate(score,'layout',new AbortController().signal,()=>{}),api=fixture.apis[0];
+ api.tickCache.masterBars=[0,1,2,0,1,3].map((index,i)=>({start:i*100,end:(i+1)*100,masterBar:{index}}));
+ api.tickPosition=120;api.finish();await loading;
+ const rows=[{index:0,top:0,bottom:200,barIndices:[0,1,2,3]}];
+ const request=engine.requestLayout({...layoutRequest,flow:'scroll-route'});await Promise.resolve();api.finish(rows);
+ await Promise.resolve();await Promise.resolve();
+ expect(api.settings.display.systemsLayoutMode).toBe(1);
+ expect((score.score as any).tracks[0].systemsLayout).toEqual([2,1,1]);
+ api.finish([{...rows[0],barIndices:[0,1]},{index:1,top:200,bottom:400,barIndices:[2]},{index:2,top:400,bottom:600,barIndices:[3]}]);
+ expect((await request).systems).toHaveLength(3);
+ expect((score.score as any).tracks[0].systemsLayout).toBeUndefined();
+ expect(api.tickPosition).toBe(120);expect(fixture.apis).toHaveLength(1);
+ const normal=engine.requestLayout({...layoutRequest,revision:3,flow:'normal'});await Promise.resolve();api.finish(rows);await normal;
+ expect(api.settings.display.systemsLayoutMode).toBe(0);
 });

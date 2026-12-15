@@ -5,14 +5,17 @@ import {measureReaderLayout,measureSpread,hitTestPage,reconcileReaderPage,type R
 import type {ReaderLayoutRequest,ReaderMode} from './layout-scheduler';
 import {startReaderAutoScroll} from './auto-scroll';
 import {lineMotion,lineScrollTarget,moveReaderLine,type LinePosition} from './line-follow';
-import {performedLineSpan,continuousScrollTarget} from './continuous-follow';
 import {playbackCursorX} from './playback-cursor';
+import {buildRowVisits,advanceRoute,type ScrollVisit,type ScrollRoutePosition} from './scroll-route';
+import {startRouteScroll} from './route-scroll';
 import './reader.css';
 
-export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;}
+export interface RouteReadingState {performanceIndex:number;progress:number|null;finished:boolean;}
+export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;resetRoute(performanceIndex:number):void;}
 export interface ReaderPageInfo {pageCount:number;visiblePages:number[];columns:1|2;canPrevious:boolean;canNext:boolean;preparing:boolean;notice:string|null;}
 export interface ReaderViewProps {
- singAlongMotion?:'line'|'continuous';performanceOrder?:readonly PerformanceStep[];followPlaying?:boolean;
+ routeEnabled?:boolean;routeAudible?:boolean;routeRunning?:boolean;routeSpeed?:number;onRouteState?(state:RouteReadingState):void;onRouteError?(message:string):void;
+ performanceOrder?:readonly PerformanceStep[];followPlaying?:boolean;
  sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;scaleAdjusting?:boolean;preparing:boolean;layoutError?:string|null;continuous?:boolean;autoScroll?:boolean;autoScrollSpeed?:number;onAutoScrollStop?():void;lineFollow?:boolean;onInteractionStart?():void;layoutGeneration?:number;
  onLayoutRequest(request:ReaderLayoutRequest):void;onHit(hit:ReaderHit):void;onManualNavigation():void;onPageInfo?(info:ReaderPageInfo):void;
 }
@@ -20,10 +23,27 @@ interface Committed {snapshot:LayoutSnapshot;pages:ReaderPage[];dimensions:Reade
 
 /** Projects public engine output; owns no parser, audio device, player or music clock. */
 export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function ReaderView(props,ref){
+ const routeVisual=props.routeEnabled&&!props.routeAudible;
  const viewport=useRef<HTMLDivElement>(null),callbacks=useRef(props);callbacks.current=props;
  const revision=useRef(0),requested=useRef<ReaderLayoutRequest|null>(null),requestKey=useRef('');
  const requests=useRef(new Map<number,ReaderDimensions & {scale:number}>()),accepted=useRef<Committed|null>(null),anchor=useRef<number|null>(null);
  const expectedScroll=useRef(0),manualScroll=useRef(false);
+ const routeRecords=useRef(new Map<string,RouteReadingState>()),routeVisits=useRef<ScrollVisit[]>([]),routePosition=useRef<ScrollRoutePosition>({visit:0,top:0,finished:false}),cancelRoute=useRef<()=>void>(()=>{});
+ function publishRoute(position:ScrollRoutePosition,notify=false){
+  const row=routeVisits.current[position.visit];if(!row)return;
+  const reading={performanceIndex:row.start,progress:(position.top-row.top+24)/(row.bottom-row.top),finished:position.finished};
+  routeRecords.current.set(callbacks.current.sessionId,reading);if(notify)callbacks.current.onRouteState?.(reading);
+ }
+ function restoreRoute(performanceIndex?:number){
+  cancelRoute.current();const rows=routeVisits.current;if(!rows.length)return;
+  const saved=routeRecords.current.get(callbacks.current.sessionId),index=performanceIndex??saved?.performanceIndex??callbacks.current.position?.performanceIndex??0;
+  const visit=Math.max(0,rows.findIndex(row=>index>=row.start&&index<=row.end)),row=rows[visit];
+  const progress=performanceIndex===undefined?saved?.progress:null;
+  const top=Math.max(0,progress!=null?row.top-24+progress*(row.bottom-row.top):index===0?0:row.top-24);
+  routePosition.current={visit,top,finished:performanceIndex===undefined?Boolean(saved?.finished):false};
+  viewport.current!.scrollTop=top;viewport.current!.scrollLeft=row.left;expectedScroll.current=viewport.current!.scrollTop;
+  publishRoute(routePosition.current,true);
+ }
  const previousLine=useRef<LinePosition|null>(null),cancelLine=useRef<()=>void>(()=>{});
  const [size,setSize]=useState({width:0,height:0}),[desired,setDesired]=useState<ReaderLayoutRequest|null>(null),[committed,setCommitted]=useState<Committed|null>(null),[first,setFirst]=useState(0);
  // Keep score zoom independent of engine reflow and row justification.
@@ -31,9 +51,9 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  const dimensions=useMemo(()=>measureReaderLayout(size.width,size.height,props.mode,layoutScale),[size.width,size.height,props.mode,layoutScale]);
  function issueLayout(format:ReaderDimensions,force=false){
   const current=callbacks.current;if(!current.sessionId)return;
-  const key=JSON.stringify([current.sessionId,format.width,format.height,current.mode,layoutScale,current.layoutGeneration??0]);if(!force&&key===requestKey.current)return;
+  const key=JSON.stringify([current.sessionId,format.width,format.height,current.mode,layoutScale,current.layoutGeneration??0,Boolean(current.routeEnabled)]);if(!force&&key===requestKey.current)return;
   requestKey.current=key;revision.current=Math.max(revision.current,current.snapshot?.sessionId===current.sessionId?current.snapshot.revision:0)+1;
-  const request:ReaderLayoutRequest={sessionId:current.sessionId,revision:revision.current,width:format.width,height:format.height,scale:layoutScale,mode:current.mode};
+  const request:ReaderLayoutRequest={sessionId:current.sessionId,revision:revision.current,width:format.width,height:format.height,scale:layoutScale,mode:current.mode,flow:current.routeEnabled?'scroll-route':'normal'};
   requests.current.set(request.revision,{...format,scale:layoutScale});requested.current=request;setDesired(request);current.onLayoutRequest(request);
  }
  useLayoutEffect(()=>{
@@ -47,7 +67,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   if(!props.sessionId){requested.current=null;requestKey.current='';requests.current.clear();accepted.current=null;anchor.current=null;setCommitted(null);setDesired(null);setFirst(0);return;}
   if(!dimensions||props.scaleAdjusting)return;
   issueLayout(dimensions);
- },[props.sessionId,props.mode,props.scale,props.scaleAdjusting,props.layoutGeneration,layoutScale,dimensions]);
+ },[props.sessionId,props.mode,props.scale,props.scaleAdjusting,props.layoutGeneration,props.routeEnabled,layoutScale,dimensions]);
  useLayoutEffect(()=>{
   const snapshot=props.snapshot,wanted=requested.current;
   if(!snapshot||snapshot.sessionId!==props.sessionId||wanted&&(snapshot.sessionId!==wanted.sessionId||snapshot.revision!==wanted.revision))return;
@@ -72,7 +92,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  },[props.autoScroll,blocked,props.continuous,props.scaleAdjusting,props.sessionId]);
  const currentPosition=props.position?.sessionId===committed?.snapshot.sessionId?props.position:null;
  function scrollToSpread(index:number,manual=false){
-  if(!props.continuous||props.lineFollow&&!manual)return;
+  if(!props.continuous||(props.lineFollow||props.routeEnabled)&&!manual)return;
   const node=viewport.current!,spread=node.querySelector<HTMLElement>(`[data-first-page="${index}"]`);
   node.scrollTop=spread?.offsetTop??0;expectedScroll.current=node.scrollTop;
  }
@@ -98,21 +118,50 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   if(!callbacks.current.autoScroll)callbacks.current.onManualNavigation();
  }
  useEffect(()=>{
-  if(!committed||props.followMode!=='following'||!currentPosition)return;
+  if(routeVisual||!committed||props.followMode!=='following'||!currentPosition)return;
   setFirst(reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null));
- },[committed,props.followMode,currentPosition?.barIndex]);
+ },[committed,props.followMode,currentPosition?.barIndex,routeVisual]);
  useEffect(()=>{
   const node=viewport.current!;
-  const manual=(event:Event)=>{cancelLine.current();previousLine.current=null;
+  const manual=(event:Event)=>{cancelLine.current();cancelRoute.current();previousLine.current=null;
    if((event.type==='pointerdown'||event.type==='touchstart')&&callbacks.current.onInteractionStart)callbacks.current.onInteractionStart();
    else callbacks.current.onManualNavigation();
   };
   const key=(event:KeyboardEvent)=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End',' '].includes(event.key))manual(event);};
-  if(!props.lineFollow)return;
+  if(!props.lineFollow&&!props.routeEnabled)return;
   for(const event of ['wheel','touchstart','pointerdown'])node.addEventListener(event,manual,{passive:true});node.addEventListener('keydown',key);
   return()=>{for(const event of ['wheel','touchstart','pointerdown'])node.removeEventListener(event,manual);node.removeEventListener('keydown',key);};
- },[props.lineFollow]);
- useEffect(()=>{cancelLine.current();previousLine.current=null;return()=>cancelLine.current();},[committed,props.lineFollow,props.singAlongMotion,props.followPlaying,props.followMode,props.scale,blocked]);
+ },[props.lineFollow,props.routeEnabled]);
+ useLayoutEffect(()=>{
+  if(!props.routeEnabled||blocked||!committed||requested.current&&committed.snapshot.revision!==requested.current.revision)return;
+  try{
+   const node=viewport.current!,bounds=node.getBoundingClientRect();
+   routeVisits.current=buildRowVisits(props.performanceOrder??[],committed.snapshot.systems).map(visit=>{
+    const system=committed.snapshot.systems.find(row=>row.index===visit.systemIndex)!;
+    const page=committed.pages.find(page=>page.systemIndices.includes(system.index))!;
+    const paper=node.querySelector<HTMLElement>(`[data-page-index="${page.index}"]`)!,content=paper.querySelector<HTMLElement>('.reader-page-content')!.getBoundingClientRect();
+    const ratio=paper.getBoundingClientRect().width/committed.snapshot.width,base=node.scrollTop+content.top-bounds.top;
+    return {...visit,top:base+(system.top-page.top)*ratio,bottom:base+(system.bottom-page.top)*ratio,left:Math.max(0,node.scrollLeft+content.left-bounds.left-12),column:page.index%committed.dimensions.columns};
+   });
+   restoreRoute();
+  }catch(error){routeVisits.current=[];callbacks.current.onRouteError?.(error instanceof Error?error.message:String(error));}
+ },[committed,props.routeEnabled,props.sessionId,previewRatio,blocked]);
+ useEffect(()=>{
+  if(!props.routeRunning||!props.routeEnabled||blocked||!routeVisits.current.length)return;
+  cancelRoute.current=startRouteScroll(()=>callbacks.current.routeSpeed??15,distance=>{
+   const before=routePosition.current,next=advanceRoute(routeVisits.current,before,distance),node=viewport.current!;
+   routePosition.current=next;node.scrollTop=next.top;expectedScroll.current=node.scrollTop;
+   const row=routeVisits.current[next.visit];if(next.visit!==before.visit){
+    node.scrollLeft=row.left;
+    const page=committed!.pages.find(page=>page.systemIndices.includes(row.systemIndex))!;
+    setFirst(Math.floor(page.index/committed!.dimensions.columns)*committed!.dimensions.columns);
+   }
+   publishRoute(next,next.visit!==before.visit||next.finished);
+   return next.finished;
+  });
+  return()=>cancelRoute.current();
+ },[props.routeRunning,props.routeEnabled,committed,previewRatio,blocked,props.sessionId]);
+ useEffect(()=>{cancelLine.current();previousLine.current=null;return()=>cancelLine.current();},[committed,props.lineFollow,props.followPlaying,props.followMode,props.scale,blocked]);
  // A free-reading anchor is chosen by manual navigation. Reflow may put earlier
  // bars in the same spread; adopting that spread's first bar would drift on each render.
  useImperativeHandle(ref,()=>({
@@ -121,9 +170,10 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
    const target=visiblePages(first+direction*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)[0]??0;
    if(target===first)return;cancelLine.current();anchor.current=committed.pages[target].barIndices[0]??null;scrollToSpread(target,true);setFirst(target);callbacks.current.onManualNavigation();
   },
-  returnToPosition(){previousLine.current=null;if(committed&&!blocked&&currentPosition){const index=reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null);scrollToSpread(index);setFirst(index);}},
+  returnToPosition(){if(props.routeEnabled){restoreRoute();return;}previousLine.current=null;if(committed&&!blocked&&currentPosition){const index=reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null);scrollToSpread(index);setFirst(index);}},
+  resetRoute(index){routeRecords.current.set(props.sessionId,{performanceIndex:index,progress:null,finished:false});if(props.routeEnabled)restoreRoute(index);},
   retryLayout(){if(dimensions)issueLayout(dimensions,true);},
- }),[committed,blocked,first,currentPosition,dimensions,props.continuous]);
+ }),[committed,blocked,first,currentPosition,dimensions,props.continuous,props.routeEnabled]);
  const visible=committed?visiblePages(first,committed.dimensions.columns,committed.pages.length):[];
  const info:ReaderPageInfo={pageCount:committed?.pages.length??0,visiblePages:visible,columns:committed?.dimensions.columns??dimensions?.columns??1,canPrevious:!blocked&&first>0,canNext:Boolean(!blocked&&committed&&committed.pages.length>0&&visible.at(-1)!==committed.pages.length-1),preparing:pending,notice:committed?.dimensions.notice??dimensions?.notice??null};
  const infoKey=JSON.stringify(info),publishedInfo=useRef('');
@@ -143,7 +193,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  },[currentPosition,activeBeat,committed,first,previewRatio,props.followMode,props.continuous,blocked]);
  useEffect(()=>{
   const node=viewport.current!;node.querySelectorAll('.reader-note-current').forEach(group=>group.classList.remove('reader-note-current'));
-  if(!activeBeat)return;
+  if(!activeBeat||routeVisual)return;
   const marker=node.querySelector<HTMLElement>('.reader-current-beat'),paper=marker?.closest<HTMLElement>('.reader-paper');
   // Continuous reading keeps later pages mounted; update SVG notes only on the active page.
   for(const group of paper?.querySelectorAll('svg g[class]')??[])if(group.classList.contains(`b${activeBeat.id}`))group.classList.add('reader-note-current');
@@ -160,13 +210,10 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
     const top=base+(system.top-page.top)*ratio,bottom=base+(system.bottom-page.top)*ratio;
     const oversized=bottom-top>node.clientHeight;
     const reduced=Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    const span=props.singAlongMotion==='continuous'&&!reduced?performedLineSpan(props.performanceOrder??[],currentPosition.performanceIndex,system.barIndices):null;
-    if(motion!=='none'||oversized||span){
+    if(motion!=='none'||oversized){
      const beatTop=node.scrollTop+rect.top-bounds.top,beatBottom=node.scrollTop+rect.bottom-bounds.top,maxScroll=Math.max(0,node.scrollHeight-node.clientHeight);
-     const nextSystem=span?.nextBarIndex===system.barIndices.at(-1)!+1?committed!.snapshot.systems.find(row=>row.barIndices.includes(span.nextBarIndex!)):null;
-     const nextTop=nextSystem&&page.systemIndices.includes(nextSystem.index)&&nextSystem.top>system.top?base+(nextSystem.top-page.top)*ratio:null;
-     const target=span?continuousScrollTarget(top,bottom,nextTop,(currentPosition.playbackTick-span.startTick)/(span.endTick-span.startTick),beatTop,beatBottom,node.clientHeight,maxScroll):lineScrollTarget(top,bottom,beatTop,beatBottom,node.clientHeight,maxScroll);
-     const instant=reduced||(!span&&motion!=='smooth')||motion==='instant'||props.followPlaying===false||Boolean(span&&motion==='smooth'&&target<node.scrollTop);
+     const target=lineScrollTarget(top,bottom,beatTop,beatBottom,node.clientHeight,maxScroll);
+     const instant=reduced||motion!=='smooth'||props.followPlaying===false;
      cancelLine.current();cancelLine.current=moveReaderLine(node,target,instant,value=>{expectedScroll.current=value;});
     }
     if(rect.left<bounds.left)node.scrollLeft+=rect.left-bounds.left;else if(rect.right>bounds.right)node.scrollLeft+=rect.right-bounds.right;
@@ -174,7 +221,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
    else if(props.continuous){const rect=marker.getBoundingClientRect(),bounds=node.getBoundingClientRect();if(rect.top<bounds.top)node.scrollTop+=rect.top-bounds.top;else if(rect.bottom>bounds.bottom)node.scrollTop+=rect.bottom-bounds.bottom;expectedScroll.current=node.scrollTop;}
    else{const top=marker.offsetTop;if(top<paper.scrollTop)paper.scrollTop=top;else if(top+marker.offsetHeight>paper.scrollTop+paper.clientHeight)paper.scrollTop=top+marker.offsetHeight-paper.clientHeight;}
   }
- },[activeBeat,committed,first,props.followMode,props.lineFollow,props.singAlongMotion,props.followPlaying,props.performanceOrder,currentPosition?.performanceIndex,props.singAlongMotion==='continuous'?currentPosition?.playbackTick:null,props.scale,blocked]);
+ },[activeBeat,committed,first,props.followMode,props.lineFollow,props.followPlaying,props.performanceOrder,currentPosition?.performanceIndex,props.scale,blocked,routeVisual]);
  const submitHit=useCallback((hit:ReaderHit)=>callbacks.current.onHit(hit),[]);
  const groups=committed&&props.continuous?Array.from({length:Math.ceil(committed.pages.length/committed.dimensions.columns)},(_,index)=>visiblePages(index*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)):[visible];
  return <div ref={viewport} className="reader-view" role="region" aria-label="曲谱阅读区" tabIndex={props.continuous?0:undefined} onScroll={onScroll} aria-busy={pending} data-continuous={Boolean(props.continuous)} data-reader-preparing={pending} data-reader-interaction-disabled={blocked}>
@@ -183,9 +230,10 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   <div className="reader-pages" style={{zoom:previewRatio}}>{groups.map((group,index)=>{
    const geometry=measureSpread(group.map(index=>committed!.pages[index]),committed?.snapshot.beats??[]);
    return <div key={index} className="reader-spread" data-first-page={group[0]??0} data-columns={info.columns} data-page-count={group.length} style={{'--reader-paper-width':`${committed?.snapshot.width??0}px`} as React.CSSProperties}>
-   {committed&&group.map((index,column)=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={props.continuous?geometry.height:committed.dimensions.height} contentOffset={props.continuous?geometry.offsets[column]:0} continuous={props.continuous} activeBeat={activeBeat&&committed.pages[index].barIndices.includes(activeBeat.barIndex)?activeBeat:null} activeBarIndex={currentPosition?.barIndex??null} disabled={blocked} onHit={submitHit}/>)}
+   {committed&&group.map((index,column)=><Paper key={`${committed.snapshot.sessionId}:${committed.snapshot.revision}:${index}`} snapshot={committed.snapshot} page={committed.pages[index]} height={props.continuous?geometry.height:committed.dimensions.height} contentOffset={props.continuous?geometry.offsets[column]:0} continuous={props.continuous} activeBeat={!routeVisual&&activeBeat&&committed.pages[index].barIndices.includes(activeBeat.barIndex)?activeBeat:null} activeBarIndex={routeVisual?null:currentPosition?.barIndex??null} disabled={blocked} onHit={submitHit}/>)}
    </div>;
   })}</div>
+  {props.routeEnabled&&<div className="reader-route-tail" aria-hidden="true" style={{height:Math.max(0,size.height-24)}}/>}
   {info.notice&&<p className="reader-layout-notice" role="status">{info.notice}</p>}
  </div>;
 });

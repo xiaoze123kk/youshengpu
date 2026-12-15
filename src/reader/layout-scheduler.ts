@@ -1,6 +1,6 @@
 import type {LayoutSnapshot} from '../core/contracts';
 export type ReaderMode='auto'|'single'|'double';
-export interface ReaderLayoutRequest {sessionId:string;revision:number;width:number;height:number;scale:number;mode:ReaderMode;}
+export interface ReaderLayoutRequest {sessionId:string;revision:number;width:number;height:number;scale:number;mode:ReaderMode;flow?:'normal'|'scroll-route';}
 
 /** Never releases the renderer lock until its actual promise settles, even after cancel. */
 export class SerialLayoutScheduler {
