@@ -418,6 +418,32 @@ Denies the storage_read_bytes command without any pre-configured scope.
 <tr>
 <td>
 
+`practice-native:allow-storage-read-library-state`
+
+</td>
+<td>
+
+Enables the storage_read_library_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`practice-native:deny-storage-read-library-state`
+
+</td>
+<td>
+
+Denies the storage_read_library_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `practice-native:allow-storage-remove-directory`
 
 </td>
@@ -444,6 +470,32 @@ Denies the storage_remove_directory command without any pre-configured scope.
 <tr>
 <td>
 
+`practice-native:allow-storage-remove-score`
+
+</td>
+<td>
+
+Enables the storage_remove_score command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`practice-native:deny-storage-remove-score`
+
+</td>
+<td>
+
+Denies the storage_remove_score command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `practice-native:allow-storage-write-bytes`
 
 </td>
@@ -463,6 +515,32 @@ Enables the storage_write_bytes command without any pre-configured scope.
 <td>
 
 Denies the storage_write_bytes command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`practice-native:allow-storage-write-library-state`
+
+</td>
+<td>
+
+Enables the storage_write_library_state command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`practice-native:deny-storage-write-library-state`
+
+</td>
+<td>
+
+Denies the storage_write_library_state command without any pre-configured scope.
 
 </td>
 </tr>

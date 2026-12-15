@@ -83,9 +83,15 @@ async fn storage_create_directory<R:Runtime>(app:AppHandle<R>,webview:Webview<R>
 async fn storage_commit_directory<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,staging_path:String,final_path:String)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.commit_directory(&staging_path,&final_path)).await}
 #[tauri::command]
 async fn storage_remove_directory<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,path:String)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.remove_directory(&path)).await}
+#[tauri::command]
+async fn storage_read_library_state<R:Runtime>(app:AppHandle<R>,webview:Webview<R>)->Result<tauri::ipc::Response,String> {ensure_main(&webview)?;storage_task(app,move |store|store.read_library_state()).await.map(tauri::ipc::Response::new)}
+#[tauri::command]
+async fn storage_write_library_state<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,bytes:Vec<u8>)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.write_library_state(&bytes)).await}
+#[tauri::command]
+async fn storage_remove_score<R:Runtime>(app:AppHandle<R>,webview:Webview<R>,id:String)->Result<(),String> {ensure_main(&webview)?;storage_task(app,move |store|store.remove_score(&id)).await}
 pub fn init<R:Runtime>()->TauriPlugin<R> {
     Builder::new("practice-native")
-        .invoke_handler(tauri::generate_handler![open_source,poll_source,read_source_chunk,release_source,cancel_source,decode_source_response,acquire_audio_focus,release_audio_focus,set_lifecycle_listener,clear_lifecycle_listener,selected_file_info,storage_list_directories,storage_read_bytes,storage_write_bytes,storage_create_directory,storage_commit_directory,storage_remove_directory])
+        .invoke_handler(tauri::generate_handler![open_source,poll_source,read_source_chunk,release_source,cancel_source,decode_source_response,acquire_audio_focus,release_audio_focus,set_lifecycle_listener,clear_lifecycle_listener,selected_file_info,storage_list_directories,storage_read_bytes,storage_write_bytes,storage_create_directory,storage_commit_directory,storage_remove_directory,storage_read_library_state,storage_write_library_state,storage_remove_score])
         .setup(|app,_api| {
             app.manage(source::SourceState::default());
             app.manage(StorageLock(std::sync::Mutex::new(())));

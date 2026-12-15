@@ -25,7 +25,8 @@ fn score_id(value:&str)->bool {value.len()==67&&(value.starts_with("gp-")||value
 fn parts(path:&str)->Result<Vec<&str>,String> {
     if path.len()>256||path.contains('\\')||path.contains(':')||path.chars().any(char::is_control) {return Err("invalid-private-path".into())}
     let parts:Vec<_>=path.split('/').collect();
-    if !(1..=3).contains(&parts.len())||!matches!(parts[0],"staging"|"scores") {return Err("invalid-private-path".into())}
+    if !(1..=3).contains(&parts.len())||!matches!(parts[0],"staging"|"scores"|"library-state") {return Err("invalid-private-path".into())}
+    if parts[0]=="library-state" {if parts.len()!=2||parts[1]!="state.json" {return Err("invalid-private-path".into())};return Ok(parts)}
     if parts.len()>1&&!if parts[0]=="staging" {token(parts[1])} else {score_id(parts[1])} {return Err("invalid-private-path".into())}
     if parts.len()==3&&!matches!(parts[2],"document.json"|"original.bin"|"bad.json") {return Err("invalid-private-path".into())}
     Ok(parts)
@@ -74,13 +75,13 @@ impl PrivateStorage {
         names.sort();Ok(names)
     }
     pub fn read_bytes(&self,path:&str)->Result<Vec<u8>,String>{
-        let p=parts(path)?;if p.len()!=3 {return Err("private-file-required".into())} let full=self.checked(&p)?;let metadata=fs::metadata(&full).map_err(failure)?;
+        let p=parts(path)?;if p.len()!=3&&p.as_slice()!=["library-state","state.json"] {return Err("private-file-required".into())} let full=self.checked(&p)?;let metadata=fs::metadata(&full).map_err(failure)?;
         if !metadata.is_file() {return Err("private-file-required".into())} if metadata.len()>MAX_FILE_BYTES as u64 {return Err("private-file-too-large".into())}
         let mut bytes=Vec::new();fs::File::open(full).map_err(failure)?.take(MAX_FILE_BYTES as u64+1).read_to_end(&mut bytes).map_err(failure)?;
         if bytes.len()>MAX_FILE_BYTES {return Err("private-file-too-large".into())} Ok(bytes)
     }
     pub fn write_bytes(&self,path:&str,bytes:&[u8])->Result<(),String>{
-        let p=parts(path)?;if p.len()!=3||(p[0]=="scores"&&p[2]!="bad.json") {return Err("private-write-forbidden".into())}
+        let p=parts(path)?;if (p.len()!=3||(p[0]=="scores"&&p[2]!="bad.json"))&&p.as_slice()!=["library-state","state.json"] {return Err("private-write-forbidden".into())}
         if bytes.len()>MAX_FILE_BYTES {return Err("private-file-too-large".into())} let full=self.checked(&p)?;
         ensure_directory(full.parent().ok_or("private-parent-required")?)?;
         let mut file=OpenOptions::new().write(true).create_new(true).open(full).map_err(failure)?;file.write_all(bytes).map_err(failure)?;file.sync_all().map_err(failure)
@@ -101,6 +102,18 @@ impl PrivateStorage {
         if !full.try_exists().map_err(failure)? {return Ok(())} ensure_directory(&full)?;
         // Staging is exclusively app-owned. remove_dir_all does not follow Windows reparse points.
         fs::remove_dir_all(full).map_err(failure)
+    }
+    pub fn read_library_state(&self)->Result<Vec<u8>,String>{self.read_bytes("library-state/state.json")}
+    pub fn write_library_state(&self,bytes:&[u8])->Result<(),String>{
+        if bytes.len()>MAX_FILE_BYTES{return Err("private-file-too-large".into())}
+        let dir=self.checked(&["library-state"])?;if !dir.exists(){fs::create_dir_all(&dir).map_err(failure)?;}
+        let full=self.checked(&["library-state","state.json"])?;
+        if full.exists(){fs::remove_file(&full).map_err(failure)?;}
+        fs::write(full,bytes).map_err(failure)
+    }
+    pub fn remove_score(&self,id:&str)->Result<(),String>{
+        if !score_id(id){return Err("invalid-score-id".into())}
+        let full=self.checked(&["scores",id])?;if full.exists(){ensure_directory(&full)?;fs::remove_dir_all(full).map_err(failure)?;}Ok(())
     }
 }
 

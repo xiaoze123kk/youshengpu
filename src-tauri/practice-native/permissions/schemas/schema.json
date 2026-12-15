@@ -475,6 +475,18 @@
           "markdownDescription": "Denies the storage_read_bytes command without any pre-configured scope."
         },
         {
+          "description": "Enables the storage_read_library_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-read-library-state",
+          "markdownDescription": "Enables the storage_read_library_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_read_library_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-read-library-state",
+          "markdownDescription": "Denies the storage_read_library_state command without any pre-configured scope."
+        },
+        {
           "description": "Enables the storage_remove_directory command without any pre-configured scope.",
           "type": "string",
           "const": "allow-storage-remove-directory",
@@ -485,6 +497,18 @@
           "type": "string",
           "const": "deny-storage-remove-directory",
           "markdownDescription": "Denies the storage_remove_directory command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_remove_score command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-remove-score",
+          "markdownDescription": "Enables the storage_remove_score command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_remove_score command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-remove-score",
+          "markdownDescription": "Denies the storage_remove_score command without any pre-configured scope."
         },
         {
           "description": "Enables the storage_write_bytes command without any pre-configured scope.",
@@ -499,16 +523,28 @@
           "markdownDescription": "Denies the storage_write_bytes command without any pre-configured scope."
         },
         {
+          "description": "Enables the storage_write_library_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-write-library-state",
+          "markdownDescription": "Enables the storage_write_library_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_write_library_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-write-library-state",
+          "markdownDescription": "Denies the storage_write_library_state command without any pre-configured scope."
+        },
+        {
           "description": "Reader-owned native source capture and practice audio lifecycle. Remote source pages receive no capability.\n#### This default permission set includes:\n\n- `allow-open-source`\n- `allow-poll-source`\n- `allow-read-source-chunk`\n- `allow-release-source`\n- `allow-cancel-source`\n- `allow-decode-source-response`\n- `allow-acquire-audio-focus`\n- `allow-release-audio-focus`\n- `allow-set-lifecycle-listener`\n- `allow-clear-lifecycle-listener`\n- `allow-selected-file-info`",
           "type": "string",
           "const": "default",
           "markdownDescription": "Reader-owned native source capture and practice audio lifecycle. Remote source pages receive no capability.\n#### This default permission set includes:\n\n- `allow-open-source`\n- `allow-poll-source`\n- `allow-read-source-chunk`\n- `allow-release-source`\n- `allow-cancel-source`\n- `allow-decode-source-response`\n- `allow-acquire-audio-focus`\n- `allow-release-audio-focus`\n- `allow-set-lifecycle-listener`\n- `allow-clear-lifecycle-listener`\n- `allow-selected-file-info`"
         },
         {
-          "description": "Main reader access to validated app-private staging and score records.\n#### This permission set includes:\n\n- `allow-storage-list-directories`\n- `allow-storage-read-bytes`\n- `allow-storage-write-bytes`\n- `allow-storage-create-directory`\n- `allow-storage-commit-directory`\n- `allow-storage-remove-directory`",
+          "description": "Main reader access to validated app-private staging and score records.\n#### This permission set includes:\n\n- `allow-storage-list-directories`\n- `allow-storage-read-bytes`\n- `allow-storage-write-bytes`\n- `allow-storage-create-directory`\n- `allow-storage-commit-directory`\n- `allow-storage-remove-directory`\n- `allow-storage-read-library-state`\n- `allow-storage-write-library-state`\n- `allow-storage-remove-score`",
           "type": "string",
           "const": "storage",
-          "markdownDescription": "Main reader access to validated app-private staging and score records.\n#### This permission set includes:\n\n- `allow-storage-list-directories`\n- `allow-storage-read-bytes`\n- `allow-storage-write-bytes`\n- `allow-storage-create-directory`\n- `allow-storage-commit-directory`\n- `allow-storage-remove-directory`"
+          "markdownDescription": "Main reader access to validated app-private staging and score records.\n#### This permission set includes:\n\n- `allow-storage-list-directories`\n- `allow-storage-read-bytes`\n- `allow-storage-write-bytes`\n- `allow-storage-create-directory`\n- `allow-storage-commit-directory`\n- `allow-storage-remove-directory`\n- `allow-storage-read-library-state`\n- `allow-storage-write-library-state`\n- `allow-storage-remove-score`"
         }
       ]
     }
