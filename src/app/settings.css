@@ -77,8 +77,8 @@
 .practice-sidebar input[type=range]:hover:enabled::-moz-range-thumb,
 .practice-sidebar input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 5px #002fa712; }
 .practice-sidebar input[type=range]:active:enabled::-moz-range-thumb { transform: scale(1.15); }
-.score-scale-heading output { transition: background-color 160ms ease, color 160ms ease; }
-.score-scale-control:focus-within output { color: var(--blue); background: #edf1fc; }
+.score-scale-value { transition: background-color 160ms ease, color 160ms ease; }
+.score-scale-control:focus-within .score-scale-value { color: var(--blue); background: #edf1fc; }
 .auto-scroll-settings { animation: settings-reveal 180ms var(--settings-ease); }
 .practice-diagnostics summary { display: flex; align-items: center; gap: 7px; list-style: none; min-height: 28px; }
 .practice-diagnostics summary::-webkit-details-marker { display: none; }
@@ -124,6 +124,11 @@
   }
   .practice-sidebar select:open::picker-icon { transform: translateY(3px) rotate(225deg); }
   .practice-sidebar select::picker(select) {
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    position-try-order: normal;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     margin-block: 6px;
     padding: 5px;
     border: 1px solid #e0e6f2;

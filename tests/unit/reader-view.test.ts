@@ -20,6 +20,53 @@ function setup(continuous=false){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
+ it.each([30,900])('专注布局重排按可见节拍恢复纵横阅读锚点，不把程序恢复当作手动操作（拍高%i）',(beatHeight)=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),region=test.getByRole('region');
+  let top=300,left=300;
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+   const isBeat=this.classList.contains('reader-beat-hit'),x=isBeat?10+left-region.scrollLeft:10,y=isBeat?20+top-region.scrollTop:20;
+   return {x,y,left:x,top:y,right:x+(isBeat?40:474),bottom:y+(isBeat?beatHeight:800),width:isBeat?40:474,height:isBeat?beatHeight:800,toJSON(){}};
+  });
+  const props={...test.props,snapshot,followMode:'freeReading' as const};test.rerender(React.createElement(ReaderView,props));
+  region.scrollTop=120;region.scrollLeft=200;act(()=>test.ref.current!.preserveReadingAnchor());
+  act(()=>resize(800,432));top=600;left=700;
+  const latest=test.onLayoutRequest.mock.calls.at(-1)![0];test.rerender(React.createElement(ReaderView,{...props,snapshot:layout(latest)}));
+  expect(region.scrollTop).toBe(420);expect(region.scrollLeft).toBe(600);
+  test.onManualNavigation.mockClear();fireEvent.scroll(region);expect(test.onManualNavigation).not.toHaveBeenCalled();
+ });
+ it('准备、跟随、没有可见节拍时不保存锚点，换会话不沿用旧位置',()=>{
+  const test=setup(true);act(()=>test.ref.current!.preserveReadingAnchor());
+  const request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  act(()=>test.ref.current!.preserveReadingAnchor());
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,followMode:'freeReading'}));
+  const original=vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){const rect=original.call(this);return this.classList.contains('reader-beat-hit')?{...rect,top:-50,bottom:-20}:rect;});
+  act(()=>test.ref.current!.preserveReadingAnchor());
+  test.rerender(React.createElement(ReaderView,{...test.props,sessionId:'',snapshot:null}));expect(test.queryAllByRole('article')).toHaveLength(0);
+ });
+ it.each(['换会话','节拍消失'])('保存锚点后%s，丢弃过期映射并保持阅读器可用',reason=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),region=test.getByRole('region');
+  const props={...test.props,snapshot,followMode:'freeReading' as const};test.rerender(React.createElement(ReaderView,props));
+  act(()=>test.ref.current!.preserveReadingAnchor());
+  let nextProps=props;
+  if(reason==='换会话'){nextProps={...props,sessionId:'next'};test.rerender(React.createElement(ReaderView,nextProps));}else act(()=>resize(800,432));
+  const latest=test.onLayoutRequest.mock.calls.at(-1)![0],next=layout(latest);if(reason==='节拍消失')next.beats=[];
+  test.rerender(React.createElement(ReaderView,{...nextProps,snapshot:next}));expect(region.dataset.readerPreparing).toBe('false');
+  expect(region.scrollTop).toBe(0);
+ });
+ it('恢复阅读锚点同时更新页码，下一次翻页基于恢复后的页组',()=>{
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  const base=vi.mocked(HTMLElement.prototype.getBoundingClientRect).getMockImplementation()!;
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+   const rect=base.call(this);if(!this.classList.contains('reader-beat-hit'))return rect;
+   return this.dataset.beatId==='3'?{...rect,top:100,bottom:130}:{...rect,top:-100,bottom:-50};
+  });
+  const props={...test.props,snapshot,followMode:'freeReading' as const};test.rerender(React.createElement(ReaderView,props));
+  act(()=>test.ref.current!.preserveReadingAnchor());act(()=>resize(800,232));
+  test.rerender(React.createElement(ReaderView,{...props,snapshot:layout(test.onLayoutRequest.mock.calls.at(-1)![0])}));
+  expect(test.onPageInfo.mock.calls.at(-1)![0].visiblePages).toEqual([2]);
+  act(()=>test.ref.current!.turn(1));expect(test.onPageInfo.mock.calls.at(-1)![0].visiblePages).toEqual([3]);
+ });
  it('同拍引擎tick更新直接移动指针，保留SVG与点击区域，不另设音乐计时器',()=>{
   const test=setup(),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
   snapshot.beats[0]={...snapshot.beats[0],playbackBounds:{startX:35,endX:120}};

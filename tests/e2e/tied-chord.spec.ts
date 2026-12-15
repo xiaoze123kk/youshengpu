@@ -6,6 +6,16 @@ test('我不难过首小节延音圆弧末端显示淡色X',async({page})=>{
  expect(Number(await tied.getAttribute('opacity'))).toBeGreaterThan(0);expect(Number(await tied.getAttribute('opacity'))).toBeLessThan(.6);
  await page.screenshot({path:'artifacts/tied-chord-x.png'});
 });
+test('播放指针经过延音淡色X时不改变其浅色显示',async({page})=>{
+ await page.goto('/');await page.getByLabel('导入本地曲谱文件').setInputFiles('artifacts/private-samples/wXmgLLzp.yopu.json');
+ await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled({timeout:30000});
+ const tied=page.locator('.reader-fragment .chord-tone-tied').first();
+ const before=await tied.evaluate(node=>getComputedStyle(node).fill);
+ await tied.evaluate(node=>node.closest('g')?.classList.add('reader-note-current'));
+ await expect.poll(()=>tied.evaluate(node=>getComputedStyle(node).fill)).toBe(before);
+ const gap=page.locator('.reader-fragment .tied-chord-gap').first();
+ await expect(gap).toHaveCSS('fill','rgb(255, 255, 255)');
+});
 import {chromium} from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';

@@ -14,7 +14,7 @@ const context=await chromium.launchPersistentContext(profile,{headless:true,chan
 const results=[],errors=[];
 try{
  const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker'),page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
- await page.goto('http://127.0.0.1:5173/');await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await page.goto('http://127.0.0.1:5173/');await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入导出曲谱',exact:true}).click();
  const baseDpr=await page.evaluate(()=>devicePixelRatio);
  const zoom=async factor=>worker.evaluate(async({url,factor})=>{const tab=(await chrome.tabs.query({})).find(tab=>tab.url===url);await chrome.tabs.setZoom(tab.id,factor);return chrome.tabs.getZoom(tab.id);},{url:page.url(),factor});
  for(const width of [1440,960,600]){
@@ -33,7 +33,7 @@ try{
  }
  await zoom(1);await page.setViewportSize({width:1440,height:900});
  await page.getByLabel('导入本地曲谱文件').setInputFiles(['public/samples/afternoon.gp','public/samples/afternoon.gp']);
- await page.getByText('导入完成：成功 2 个，失败 0 个，取消 0 个',{exact:true}).waitFor();
+ await page.getByText('导入完成：成功 1 个，重复 1 个，失败 0 个，取消 0 个',{exact:true}).waitFor();
  for(const factor of [.8,1,1.25,1.5,2]){
   await page.setViewportSize({width:600,height:900});await zoom(factor);await page.waitForTimeout(250);
   const action=page.getByRole('button',{name:'查看我的曲谱',exact:true});await action.scrollIntoViewIfNeeded();const box=await action.boundingBox();

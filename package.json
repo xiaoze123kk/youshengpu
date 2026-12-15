@@ -40,6 +40,7 @@
     "@tauri-apps/plugin-fs": "2.8.0",
     "@tauri-apps/plugin-http": "2.10.0",
     "lucide-react": "1.89.0",
+    "pdf-lib": "1.17.1",
     "playwright": "1.65.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"

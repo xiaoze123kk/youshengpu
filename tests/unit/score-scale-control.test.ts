@@ -13,7 +13,24 @@ function setup(value=1,disabled=false){
 describe('谱面滑块与滚轮调节',()=>{
  it('显示百分比与可访问的滑块，按 1% 连续调节，范围保留 75%—200%',()=>{
   const {slider,changed}=setup();expect(slider.value).toBe('100');expect(slider.min).toBe('75');expect(slider.max).toBe('200');expect(slider.step).toBe('1');
-  fireEvent.change(slider,{target:{value:'137'}});expect(changed).toHaveBeenLastCalledWith(1.37);expect(screen.getByText('137%')).toBeTruthy();expect(slider.getAttribute('aria-valuetext')).toBe('137%');
+  fireEvent.change(slider,{target:{value:'137'}});expect(changed).toHaveBeenLastCalledWith(1.37);expect((screen.getByRole('spinbutton',{name:'谱面大小百分比'}) as HTMLInputElement).value).toBe('137');expect(slider.getAttribute('aria-valuetext')).toBe('137%');
+ });
+ it('输入百分比后按回车或失焦应用，输入过程中不改变谱面',()=>{
+  const {slider,changed}=setup(),field=screen.getByRole('spinbutton',{name:'谱面大小百分比'});
+  fireEvent.change(field,{target:{value:'137'}});expect(changed).not.toHaveBeenCalled();
+  fireEvent.keyDown(field,{key:'Enter'});expect(changed).toHaveBeenLastCalledWith(1.37);expect(slider.value).toBe('137');
+  fireEvent.change(field,{target:{value:'125'}});fireEvent.blur(field);expect(slider.value).toBe('125');
+ });
+ it.each([['20','75'],['250','200'],['137.6','138'],['','100']])('输入 %s 提交后归一为 %s', (draft,result)=>{
+  const {slider}=setup(),field=screen.getByRole('spinbutton',{name:'谱面大小百分比'}) as HTMLInputElement;
+  fireEvent.change(field,{target:{value:draft}});fireEvent.blur(field);expect(field.value).toBe(result);expect(slider.value).toBe(result);
+ });
+ it('Escape 撤销输入，相同值不重复通知；禁用时不能输入',()=>{
+  const {changed}=setup(),field=screen.getByRole('spinbutton',{name:'谱面大小百分比'}) as HTMLInputElement;
+  fireEvent.change(field,{target:{value:'150'}});fireEvent.keyDown(field,{key:'Escape'});expect(field.value).toBe('100');
+  fireEvent.keyDown(field,{key:'Tab'});fireEvent.blur(field);expect(changed).not.toHaveBeenCalled();
+  cleanup();const disabled=setup(1,true),locked=screen.getByRole('spinbutton',{name:'谱面大小百分比'}) as HTMLInputElement;
+  expect(locked.disabled).toBe(true);fireEvent.blur(locked);expect(disabled.changed).not.toHaveBeenCalled();
  });
  it('向上滚轮放大、向下缩小，阻止侧栏随之滚动',()=>{
   const {slider,changed}=setup();

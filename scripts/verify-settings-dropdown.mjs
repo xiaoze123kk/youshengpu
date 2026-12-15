@@ -29,6 +29,14 @@ try{
   for(const factor of [.8,1,1.25,1.5,2]){
    assert(Math.abs(await zoom(factor)-factor)<.001);
    await page.waitForTimeout(250);await ready();
+   const percent=page.getByRole('spinbutton',{name:'谱面大小百分比'});
+   await percent.fill('137');await percent.press('Enter');
+   assert.equal(await page.getByRole('slider',{name:'谱面大小'}).inputValue(),'137');
+   const inputState=await percent.evaluate(e=>{
+    const box=e.getBoundingClientRect(),heading=e.closest('.score-scale-heading').getBoundingClientRect(),label=e.closest('.score-scale-heading').querySelector('label').getBoundingClientRect();
+    return {width:innerWidth,inside:box.left>=heading.left&&box.right<=heading.right+1,overlap:box.left<label.right,readable:e.scrollWidth<=e.clientWidth+1};
+   });
+   assert(inputState.inside&&!inputState.overlap&&inputState.readable,JSON.stringify(inputState));
    for(const name of ['滚动方式','画面移动','阅读方式']){
     const select=page.getByRole('combobox',{name,exact:true});await select.scrollIntoViewIfNeeded();await select.click();
     await page.waitForTimeout(200);
@@ -43,7 +51,7 @@ try{
     if(name==='阅读方式'&&factor===2)await page.screenshot({path:path.join(output,`${width}-200.png`)});
     await page.keyboard.press('Escape');await page.waitForTimeout(180);
     assert.equal(await select.evaluate(e=>getComputedStyle(e,'::picker(select)').display),'none');
-    results.push({baseWidth:width,zoom:factor,name,...state});
+    results.push({baseWidth:width,zoom:factor,name,percentInput:inputState,...state});
    }
    console.log(`PASS ${width}px ${factor*100}%：三个下拉面板选项完整可达`);
   }

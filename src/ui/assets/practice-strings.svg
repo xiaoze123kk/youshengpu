@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1100" viewBox="0 0 1800 1100" fill="none">
+  <defs>
+    <linearGradient id="fold" x1="1120" y1="620" x2="1710" y2="1130" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E6EDFD" stop-opacity="0"/>
+      <stop offset=".52" stop-color="#DAE5FD"/>
+      <stop offset="1" stop-color="#ABC2F6"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="700" y1="950" x2="1710" y2="680" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A6BFF4" stop-opacity="0"/>
+      <stop offset=".65" stop-color="#86A6EB" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#C4D4F8" stop-opacity=".1"/>
+    </linearGradient>
+    <linearGradient id="strings" x1="80" y1="950" x2="1760" y2="580" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#416CC7" stop-opacity="0"/>
+      <stop offset=".22" stop-color="#416CC7" stop-opacity=".14"/>
+      <stop offset=".66" stop-color="#416CC7" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#416CC7" stop-opacity=".24"/>
+    </linearGradient>
+    <linearGradient id="light" x1="1800" y1="500" x2="1050" y2="1100" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M580 1100C950 1030 1050 775 1300 783C1560 792 1570 476 1800 402V1100Z" fill="url(#fold)"/>
+  <path d="M570 1100C985 1040 1050 828 1300 826C1575 824 1575 535 1800 471" stroke="url(#edge)" stroke-width="2"/>
+  <path d="M800 1100C1130 1030 1170 874 1390 896C1600 916 1660 685 1800 629V1100Z" fill="url(#light)"/>
+  <g stroke="url(#strings)" stroke-width="1.4">
+    <path d="M-120 930C185 720 405 1020 730 988S1125 756 1370 806S1650 695 1910 470"/>
+    <path d="M-120 946C185 736 405 1036 730 1004S1125 772 1370 822S1650 711 1910 486"/>
+    <path d="M-120 962C185 752 405 1052 730 1020S1125 788 1370 838S1650 727 1910 502"/>
+    <path d="M-120 978C185 768 405 1068 730 1036S1125 804 1370 854S1650 743 1910 518"/>
+    <path d="M-120 994C185 784 405 1084 730 1052S1125 820 1370 870S1650 759 1910 534"/>
+    <path d="M-120 1010C185 800 405 1100 730 1068S1125 836 1370 886S1650 775 1910 550"/>
+  </g>
+</svg>

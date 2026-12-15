@@ -7,7 +7,7 @@ import {libraryReady} from './library-helpers';
 async function start(page:Page){
  await page.route('**/local-library/index.json',route=>route.fulfill({json:[]}));
  await page.goto('/');await libraryReady(page);
- await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入导出曲谱',exact:true}).click();
 }
 const diagnostic=(page:Page)=>page.locator('.practice-diagnostics pre').evaluate(node=>JSON.parse(node.textContent!));
 
@@ -16,16 +16,16 @@ test('单文件重复和改名导入明确跳过，保留当前音乐会话，�
  await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
  await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
  const before=await diagnostic(page);
- await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入导出曲谱',exact:true}).click();
  for(const name of ['afternoon.gp','改名后的曲谱.gp']){
   await page.getByLabel('导入本地曲谱文件').setInputFiles({name,mimeType:'application/octet-stream',buffer});
-  await expect(page.getByRole('main',{name:'曲谱导入工作区'}).getByText('曲库中已有《午后散步》，已跳过重复导入。',{exact:true})).toBeVisible();
+  await expect(page.getByRole('main',{name:'曲谱导入导出工作区'}).getByText('曲库中已有《午后散步》，已跳过重复导入。',{exact:true})).toBeVisible();
   const after=await diagnostic(page);expect(after.state.sessionId).toBe(before.state.sessionId);expect(after.state.position.playbackTick).toBe(before.state.position.playbackTick);expect(after.library.length).toBe(1);
  }
  await page.getByRole('button',{name:'查看我的曲谱',exact:true}).click();await libraryReady(page);await expect(page.getByRole('button',{name:'打开曲谱：午后散步',exact:true})).toHaveCount(1);
- await page.reload();await libraryReady(page);await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await page.reload();await libraryReady(page);await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入导出曲谱',exact:true}).click();
  await page.getByLabel('导入本地曲谱文件').setInputFiles({name:'再次导入.gp',mimeType:'application/octet-stream',buffer});
- await expect(page.getByRole('main',{name:'曲谱导入工作区'}).getByText('曲库中已有《午后散步》，已跳过重复导入。',{exact:true})).toBeVisible();expect((await diagnostic(page)).state.sessionId).toBeNull();
+ await expect(page.getByRole('main',{name:'曲谱导入导出工作区'}).getByText('曲库中已有《午后散步》，已跳过重复导入。',{exact:true})).toBeVisible();expect((await diagnostic(page)).state.sessionId).toBeNull();
 });
 
 test('同一有谱么来源本地文件和链接元数据变化仍只保存一份，批量重复单独统计',async({page})=>{
@@ -37,10 +37,10 @@ test('同一有谱么来源本地文件和链接元数据变化仍只保存一�
  });
  await start(page);await page.getByLabel('导入本地曲谱文件').setInputFiles({name:'source.json',mimeType:'application/json',buffer});
  await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();const before=await diagnostic(page);
- await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();
+ await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入导出曲谱',exact:true}).click();
  for(const host of ['yopu.co','yoopu.me']){
   await page.getByLabel('有谱么单首曲谱链接').fill(`https://${host}/view/${sample.id}`);await page.getByRole('button',{name:'从有谱么导入',exact:true}).click();
-  await expect(page.getByRole('main',{name:'曲谱导入工作区'}).getByText(`曲库中已有《${sample.title}》，已跳过重复导入。`,{exact:true})).toBeVisible();
+  await expect(page.getByRole('main',{name:'曲谱导入导出工作区'}).getByText(`曲库中已有《${sample.title}》，已跳过重复导入。`,{exact:true})).toBeVisible();
   expect((await diagnostic(page)).state.sessionId).toBe(before.state.sessionId);expect((await diagnostic(page)).library.length).toBe(1);
  }
  const changed=JSON.parse(buffer.toString('utf8'));changed.metadata.views=100;

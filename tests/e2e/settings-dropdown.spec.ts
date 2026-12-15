@@ -6,6 +6,37 @@ test.beforeEach(async({page})=>{
  await expect(page.locator('.reader-view')).toHaveAttribute('data-reader-preparing','false');
 });
 
+test('画面移动和阅读方式在空间充足时向下展开',async({page})=>{
+ await page.setViewportSize({width:1440,height:700});
+ for(const name of ['画面移动','阅读方式']){
+  const select=page.getByRole('combobox',{name,exact:true});await select.click();
+  const box=(await select.boundingBox())!;
+  const options=select.getByRole('option');
+  for(const option of await options.all()){
+   await expect(option).toBeVisible();
+   expect((await option.boundingBox())!.y).toBeGreaterThanOrEqual(box.y+box.height);
+  }
+  await page.keyboard.press('Escape');
+ }
+});
+
+test('点击设置不勾勒整行标签，键盘导航仍提示当前控件',async({page})=>{
+ const controls=page.locator('.practice-sidebar select,.practice-sidebar input[type=range]');
+ expect(await controls.count()).toBeGreaterThan(0);
+ for(const control of await controls.all()){
+  await control.click();
+  await expect.poll(()=>control.evaluate(element=>{
+   const label=element.closest('label');
+   return label?getComputedStyle(label).outlineStyle:'none';
+  })).toBe('none');
+  if(await control.evaluate(element=>element.tagName==='SELECT'))await page.keyboard.press('Escape');
+ }
+ const select=page.getByRole('combobox',{name:'画面移动',exact:true});
+ await select.focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');
+ await expect(select).toBeFocused();
+ await expect(select).toHaveCSS('outline-style','solid');
+});
+
 test('下拉选项展开与收起均有动画，键盘和点击选择保留原行为',async({page})=>{
  const select=page.getByRole('combobox',{name:'画面移动',exact:true});
  await expect(select).toHaveCSS('appearance','base-select');

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="1000" viewBox="0 0 760 1000" fill="none">
+  <g stroke="#002FA7" stroke-opacity=".1" stroke-width="1.3">
+    <path d="M-90 366C118 432 212 36 438 120S682 376 840 174"/>
+    <path d="M-90 378C118 444 212 48 438 132S682 388 840 186"/>
+    <path d="M-90 390C118 456 212 60 438 144S682 400 840 198"/>
+    <path d="M-90 402C118 468 212 72 438 156S682 412 840 210"/>
+    <path d="M-90 414C118 480 212 84 438 168S682 424 840 222"/>
+    <path d="M-90 426C118 492 212 96 438 180S682 436 840 234"/>
+    <path d="M-80 858C154 628 292 988 518 900S684 602 850 664"/>
+    <path d="M-80 870C154 640 292 1000 518 912S684 614 850 676"/>
+    <path d="M-80 882C154 652 292 1012 518 924S684 626 850 688"/>
+    <path d="M-80 894C154 664 292 1024 518 936S684 638 850 700"/>
+    <path d="M-80 906C154 676 292 1036 518 948S684 650 850 712"/>
+    <path d="M-80 918C154 688 292 1048 518 960S684 662 850 724"/>
+  </g>
+  <g transform="translate(470 530) rotate(20)" stroke="#002FA7" stroke-opacity=".15" stroke-width="1.6" stroke-linejoin="round">
+    <path d="M-17 0C-100-25-125 32-102 82C-80 125-138 144-132 205C-122 298 122 298 132 205C138 144 80 125 102 82C125 32 100-25 17 0"/>
+    <path d="M-17 0V-216H17V0M-17-216L-26-270Q0-286 26-270L17-216"/>
+    <path d="M-25-260H-36M-22-244H-33M-19-228H-30M25-260H36M22-244H33M19-228H30" stroke-width="4" stroke-linecap="round"/>
+    <circle cy="112" r="39"/><circle cy="112" r="45" stroke-opacity=".07"/>
+    <path d="M-39 204H39V216H-39Z"/>
+    <path d="M-17-195H17M-17-173H17M-17-151H17M-17-129H17M-17-107H17M-17-85H17M-17-63H17M-17-41H17M-17-19H17" stroke-opacity=".08"/>
+    <path d="M-9-264V210M-5.4-264V210M-1.8-264V210M1.8-264V210M5.4-264V210M9-264V210" stroke-width=".65"/>
+    <path d="M-102 176C-113 222-71 254-24 257" stroke-opacity=".06"/>
+  </g>
+  <g transform="translate(636 61)" stroke="#002FA7" stroke-opacity=".12" stroke-width="1.2">
+    <path d="M0 0H54M0 12H54M0 24H54M0 36H54M0 48H54M0 0V48M11 0V48M22 0V48M32 0V48M43 0V48M54 0V48"/>
+    <g fill="#002FA7" fill-opacity=".12" stroke="none"><circle cx="11" cy="30" r="3"/><circle cx="22" cy="18" r="3"/><circle cx="43" cy="6" r="3"/></g>
+  </g>
+</svg>

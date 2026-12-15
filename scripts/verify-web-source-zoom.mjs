@@ -11,7 +11,7 @@ try{
  const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker'),page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
  await page.route('**/local-library/index.json',route=>route.fulfill({json:[]}));
  await page.route('**/api/source-import**',route=>route.fulfill({json:route.request().method()==='POST'?{ticket:'zoom'}:route.request().method()==='DELETE'?{}:{status:'pending',needsLogin:true,loginOpened:true,notice:'当前只有 27/99 小节预览，请登录有谱么后读取完整曲谱'}}));
- await page.goto('http://127.0.0.1:5173/');await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入曲谱',exact:true}).click();await page.getByLabel('有谱么单首曲谱链接').fill('https://yopu.co/view/6PMV0bzp');await page.getByRole('button',{name:'从有谱么导入',exact:true}).click();await page.getByRole('button',{name:'已登录，读取曲谱',exact:true}).waitFor();
+ await page.goto('http://127.0.0.1:5173/');await page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name:'导入导出曲谱',exact:true}).click();await page.getByLabel('有谱么单首曲谱链接').fill('https://yopu.co/view/6PMV0bzp');await page.getByRole('button',{name:'从有谱么导入',exact:true}).click();await page.getByRole('button',{name:'已登录，读取曲谱',exact:true}).waitFor();
  const baseDpr=await page.evaluate(()=>devicePixelRatio),zoom=async factor=>worker.evaluate(async({url,factor})=>{const tab=(await chrome.tabs.query({})).find(tab=>tab.url===url);await chrome.tabs.setZoom(tab.id,factor);return chrome.tabs.getZoom(tab.id);},{url:page.url(),factor});
  for(const width of [1440,960,600]){
   await zoom(1);await page.setViewportSize({width,height:900});

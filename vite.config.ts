@@ -6,7 +6,7 @@ import {webSourcePlugin} from './src/server/web-source-middleware';
 export default defineConfig({
   plugins: [alphaTab(),webSourcePlugin()],
   clearScreen: false,
-  optimizeDeps:{exclude:['@sqlite.org/sqlite-wasm']},
+  optimizeDeps:{include:['pdf-lib'],exclude:['@sqlite.org/sqlite-wasm']},
   worker:{format:'es'},
   preview:{headers:{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}},
   server: {

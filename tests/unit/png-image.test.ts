@@ -1,0 +1,9 @@
+import {it,expect} from 'vitest';
+import {deflateSync} from 'node:zlib';
+import {rgbPngImage} from '../../src/core/png-image';
+const chunk=(name:string,data:Uint8Array)=>{const out=Buffer.alloc(12+data.length);out.writeUInt32BE(data.length);out.write(name,4);out.set(data,8);return out;};
+function png(options:{color?:number;depth?:number;interlace?:number;idat?:boolean;width?:number}={}){const header=Buffer.alloc(13);header.writeUInt32BE(options.width??1);header.writeUInt32BE(1,4);header[8]=options.depth??8;header[9]=options.color??2;header[12]=options.interlace??0;const data=deflateSync(Uint8Array.of(0,255,255,255));return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),...(options.idat===false?[]:[chunk('IDAT',data.subarray(0,3)),chunk('IDAT',data.subarray(3))]),chunk('IEND',new Uint8Array())]);}
+it('复用8位无透明PNG的压缩数据，合并多个IDAT而不解压重压',()=>{const result=rgbPngImage(png())!;expect(result.width).toBe(1);expect(result.height).toBe(1);expect(result.data).toEqual(new Uint8Array(deflateSync(Uint8Array.of(0,255,255,255))));});
+it.each([{color:6},{depth:16},{interlace:1},{idat:false},{width:0}])('不支持的PNG使用通用编码后备 $color $depth $interlace',options=>{expect(rgbPngImage(png(options))).toBeNull();});
+it('非PNG、截断、无IEND、错误IHDR安全返回后备',()=>{expect(rgbPngImage(new Uint8Array())).toBeNull();const invalid=png();invalid[0]=0;expect(rgbPngImage(invalid)).toBeNull();expect(rgbPngImage(png().subarray(0,35))).toBeNull();expect(rgbPngImage(png().subarray(0,-12))).toBeNull();const short=png();short.writeUInt32BE(12,8);expect(rgbPngImage(short)).toBeNull();});
+it('错误块标识、越界块长度和零高安全使用后备',()=>{const tag=png();tag[12]=0;expect(rgbPngImage(tag)).toBeNull();const length=png();length.writeUInt32BE(0x7fffffff,33);expect(rgbPngImage(length)).toBeNull();const height=png();height.writeUInt32BE(0,20);expect(rgbPngImage(height)).toBeNull();});

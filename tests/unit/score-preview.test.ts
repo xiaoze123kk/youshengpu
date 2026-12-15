@@ -9,10 +9,15 @@ vi.mock('../../src/engine/alphatab/lyric-rendering',()=>({configureLyricRenderin
 vi.mock('../../src/engine/alphatab/chord-rendering',()=>({configureChordRendering:vi.fn()}));
 vi.mock('../../src/engine/alphatab/strum-rendering',()=>({configureStrumRendering:vi.fn()}));
 vi.mock('../../src/engine/alphatab/display-score',()=>({bindDisplayScore:vi.fn()}));
-import {renderScorePreview,describeLibraryScore} from '../../src/engine/alphatab/score-preview';
+import {renderScorePreview,renderScoreGraphic,describeLibraryScore} from '../../src/engine/alphatab/score-preview';
 import {bindDisplayScore} from '../../src/engine/alphatab/display-score';
 import {minimalColumns,packageBytes,sourceBytes} from '../fixtures/yopu';
 const stored={bytes:new Uint8Array([1]),document:{originalName:'a.gp'}} as any;
+it('完整导出关闭播放器、包含全部小节，缺失小节拒绝交付',async()=>{
+ mocks.prepare.mockReturnValue({prepared:{selectedTrack:0,score:{stylesheet:{}},summary:{barCount:2}}});
+ const result=renderScoreGraphic(stored,703,new AbortController().signal);expect(mocks.api.settings.display.barCount).toBe(-1);expect(mocks.api.settings.player.enablePlayer).toBe(false);mocks.complete({width:703,height:500,systems:[{barIndices:[0,1]}],fragments:[]});expect((await result).layout.systems).toHaveLength(1);
+ const missing=renderScoreGraphic(stored,703,new AbortController().signal);mocks.complete({width:703,height:500,systems:[{barIndices:[0]}],fragments:[]});await expect(missing).rejects.toThrow('排版不完整');
+});
 beforeEach(()=>{vi.resetAllMocks();mocks.annotate.mockImplementation((layout:unknown)=>layout);mocks.prepare.mockReturnValue({prepared:{selectedTrack:0,score:{artist:' 周杰伦 ',stylesheet:{},tracks:[{staves:[]}]}}});});
 it('歌手来自真实模型，缺失时不编造',()=>{
  expect(describeLibraryScore(stored)).toEqual({artist:'周杰伦'});mocks.prepare.mockReturnValueOnce({prepared:{score:{artist:''}}});expect(describeLibraryScore(stored)).toEqual({});

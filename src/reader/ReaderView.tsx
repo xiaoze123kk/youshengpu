@@ -11,7 +11,7 @@ import {startRouteScroll} from './route-scroll';
 import './reader.css';
 
 export interface RouteReadingState {performanceIndex:number;progress:number|null;finished:boolean;}
-export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;resetRoute(performanceIndex:number):void;}
+export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;resetRoute(performanceIndex:number):void;preserveReadingAnchor():void;}
 export interface ReaderPageInfo {pageCount:number;visiblePages:number[];columns:1|2;canPrevious:boolean;canNext:boolean;preparing:boolean;notice:string|null;}
 export interface ReaderViewProps {
  routeEnabled?:boolean;routeAudible?:boolean;routeRunning?:boolean;routeSpeed?:number;onRouteState?(state:RouteReadingState):void;onRouteError?(message:string):void;
@@ -28,6 +28,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  const revision=useRef(0),requested=useRef<ReaderLayoutRequest|null>(null),requestKey=useRef('');
  const requests=useRef(new Map<number,ReaderDimensions & {scale:number}>()),accepted=useRef<Committed|null>(null),anchor=useRef<number|null>(null);
  const expectedScroll=useRef(0),manualScroll=useRef(false);
+ const reflowAnchor=useRef<{sessionId:string;beatId:string;offset:number;left:number;revision:number}|null>(null);
  const routeRecords=useRef(new Map<string,RouteReadingState>()),routeVisits=useRef<ScrollVisit[]>([]),routePosition=useRef<ScrollRoutePosition>({visit:0,top:0,finished:false}),cancelRoute=useRef<()=>void>(()=>{});
  function publishRoute(position:ScrollRoutePosition,notify=false){
   const row=routeVisits.current[position.visit];if(!row)return;
@@ -64,7 +65,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   measure();window.addEventListener('resize',measure);return()=>window.removeEventListener('resize',measure);
  },[]);
  useLayoutEffect(()=>{
-  if(!props.sessionId){requested.current=null;requestKey.current='';requests.current.clear();accepted.current=null;anchor.current=null;setCommitted(null);setDesired(null);setFirst(0);return;}
+  if(!props.sessionId){requested.current=null;requestKey.current='';requests.current.clear();accepted.current=null;anchor.current=null;reflowAnchor.current=null;setCommitted(null);setDesired(null);setFirst(0);return;}
   if(!dimensions||props.scaleAdjusting)return;
   issueLayout(dimensions);
  },[props.sessionId,props.mode,props.scale,props.scaleAdjusting,props.layoutGeneration,props.routeEnabled,layoutScale,dimensions]);
@@ -165,6 +166,16 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
  // A free-reading anchor is chosen by manual navigation. Reflow may put earlier
  // bars in the same spread; adopting that spread's first bar would drift on each render.
  useImperativeHandle(ref,()=>({
+  preserveReadingAnchor(){
+   if(!committed||blocked||routeVisual||callbacks.current.followMode!=='freeReading')return;
+   const node=viewport.current!,bounds=node.getBoundingClientRect();
+   const beats=Array.from(node.querySelectorAll<HTMLElement>('.reader-beat-hit'));
+   const beat=beats.find(beat=>{const r=beat.getBoundingClientRect();return r.top<bounds.bottom&&r.bottom>bounds.top&&r.right>bounds.left&&r.left<bounds.right;});
+   if(beat){
+    anchor.current=committed.snapshot.beats.find(item=>item.id===beat.dataset.beatId)!.barIndex;
+    reflowAnchor.current={sessionId:props.sessionId,beatId:beat.dataset.beatId!,offset:beat.getBoundingClientRect().top-bounds.top,left:beat.getBoundingClientRect().left-bounds.left,revision:committed.snapshot.revision};
+   }
+  },
   turn(direction){
    if(!committed||blocked)return;
    const target=visiblePages(first+direction*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)[0]??0;
@@ -173,7 +184,7 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   returnToPosition(){if(props.routeEnabled){restoreRoute();return;}previousLine.current=null;if(committed&&!blocked&&currentPosition){const index=reconcileReaderPage(committed.pages,committed.dimensions.columns,'following',currentPosition.barIndex,null);scrollToSpread(index);setFirst(index);}},
   resetRoute(index){routeRecords.current.set(props.sessionId,{performanceIndex:index,progress:null,finished:false});if(props.routeEnabled)restoreRoute(index);},
   retryLayout(){if(dimensions)issueLayout(dimensions,true);},
- }),[committed,blocked,first,currentPosition,dimensions,props.continuous,props.routeEnabled]);
+ }),[committed,blocked,first,currentPosition,dimensions,props.continuous,props.routeEnabled,routeVisual]);
  const visible=committed?visiblePages(first,committed.dimensions.columns,committed.pages.length):[];
  const info:ReaderPageInfo={pageCount:committed?.pages.length??0,visiblePages:visible,columns:committed?.dimensions.columns??dimensions?.columns??1,canPrevious:!blocked&&first>0,canNext:Boolean(!blocked&&committed&&committed.pages.length>0&&visible.at(-1)!==committed.pages.length-1),preparing:pending,notice:committed?.dimensions.notice??dimensions?.notice??null};
  const infoKey=JSON.stringify(info),publishedInfo=useRef('');
@@ -222,6 +233,16 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
    else{const top=marker.offsetTop;if(top<paper.scrollTop)paper.scrollTop=top;else if(top+marker.offsetHeight>paper.scrollTop+paper.clientHeight)paper.scrollTop=top+marker.offsetHeight-paper.clientHeight;}
   }
  },[activeBeat,committed,first,props.followMode,props.lineFollow,props.followPlaying,props.performanceOrder,currentPosition?.performanceIndex,props.scale,blocked,routeVisual]);
+ // Restore the visible musical anchor after the new projection has mounted.
+ // Pixel scrollTop cannot identify a score location when the number of bars per row changes.
+ useLayoutEffect(()=>{
+  const saved=reflowAnchor.current;if(!saved||!committed||blocked||saved.revision===committed.snapshot.revision)return;
+  reflowAnchor.current=null;if(saved.sessionId!==props.sessionId)return;
+  const node=viewport.current!,beat=Array.from(node.querySelectorAll<HTMLElement>('.reader-beat-hit')).find(beat=>beat.dataset.beatId===saved.beatId);
+  if(!beat)return;
+  node.scrollLeft+=beat.getBoundingClientRect().left-node.getBoundingClientRect().left-saved.left;
+  node.scrollTop+=beat.getBoundingClientRect().top-node.getBoundingClientRect().top-saved.offset;expectedScroll.current=node.scrollTop;
+ },[committed,blocked,props.sessionId]);
  const submitHit=useCallback((hit:ReaderHit)=>callbacks.current.onHit(hit),[]);
  const groups=committed&&props.continuous?Array.from({length:Math.ceil(committed.pages.length/committed.dimensions.columns)},(_,index)=>visiblePages(index*committed.dimensions.columns,committed.dimensions.columns,committed.pages.length)):[visible];
  return <div ref={viewport} className="reader-view" role="region" aria-label="曲谱阅读区" tabIndex={props.continuous?0:undefined} onScroll={onScroll} aria-busy={pending} data-continuous={Boolean(props.continuous)} data-reader-preparing={pending} data-reader-interaction-disabled={blocked}>

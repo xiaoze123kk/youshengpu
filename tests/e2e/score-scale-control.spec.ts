@@ -1,8 +1,30 @@
 import {test,expect} from '@playwright/test';
 
+test('直接输入百分比同步滑块，保留分行和音乐位置',async({page})=>{
+ await page.goto('/');await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
+ await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible({timeout:30000});
+ await expect(page.locator('.reader-view')).toHaveAttribute('data-reader-preparing','false');
+ const field=page.getByRole('spinbutton',{name:'谱面大小百分比'}),slider=page.getByRole('slider',{name:'谱面大小'});
+ const read=async()=>JSON.parse((await page.locator('.practice-diagnostics pre').textContent())!);
+ const before=await read(),grid=page.locator('.reader-fragment .yopu-chord-grid').first();
+ await expect(grid).toBeVisible();
+ const width=await grid.evaluate(e=>e.getBoundingClientRect().width);
+ await field.fill('137');await expect(slider).toHaveValue('100');await field.press('Enter');
+ await expect(slider).toHaveValue('137');
+ expect(await grid.evaluate(e=>e.getBoundingClientRect().width)/width).toBeCloseTo(1.37,1);
+ await field.fill('125');await field.press('Tab');await expect(slider).toHaveValue('125');
+ await field.fill('180');await field.press('Escape');await expect(field).toHaveValue('125');
+ await expect(slider).toHaveValue('125');
+ await page.waitForTimeout(350);const after=await read();
+ expect(after.reader.requestedRevision).toBe(before.reader.requestedRevision);
+ expect(after.state.sessionId).toBe(before.state.sessionId);
+ expect(after.state.position.playbackTick).toBe(before.state.position.playbackTick);
+ await page.screenshot({path:'artifacts/score-scale-input.png'});
+});
+
 test('拖动时谱面立即变化且不重排，松手后保持播放位置；滚轮与键盘可微调',async({page})=>{
  await page.goto('/');await page.getByLabel('导入本地曲谱文件').setInputFiles('public/samples/afternoon.gp');
- await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'午后散步',exact:true})).toBeVisible({timeout:30000});
  const region=page.locator('.reader-view'),slider=page.getByRole('slider',{name:'谱面大小'});
  const ready=()=>expect(region).toHaveAttribute('data-reader-preparing','false');await ready();
  const read=async()=>JSON.parse((await page.locator('.practice-diagnostics pre').textContent())!);
