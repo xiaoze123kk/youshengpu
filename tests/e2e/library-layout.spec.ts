@@ -47,7 +47,7 @@ test('曲库页面整体滚动，打开并返回后保留搜索与列表位置',
  await page.goto('/');await libraryReady(page);
  const list=page.getByRole('region',{name:'本地曲谱列表'});await list.evaluate(e=>{e.scrollTop=400;});
  await expect.poll(()=>list.evaluate(e=>e.scrollTop)).toBeGreaterThan(100);
- const first=page.locator('.score-card').nth(4).locator('button');await first.scrollIntoViewIfNeeded();
+ const first=page.locator('.score-card').nth(4).locator('.score-card-open');await first.scrollIntoViewIfNeeded();
  // Lazy previews can expand while Playwright is preparing the click. Capture the actual navigation point.
  await first.evaluate(button=>button.addEventListener('click',()=>{
   (window as any).libraryPositionAtOpen={scroll:button.closest('.library-view')!.scrollTop,top:button.getBoundingClientRect().top};

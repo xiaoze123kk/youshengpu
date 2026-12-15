@@ -10,7 +10,7 @@ export class LibraryCatalog {
   private describe:(stored:StoredScore)=>LibraryMetadata,private render:(stored:StoredScore,width:number,signal:AbortSignal)=>Promise<ScorePreview>){}
  async index(entries:LibraryEntry[],signal:AbortSignal,publish:(scores:LibraryScore[])=>void):Promise<LibraryScore[]>{
   check(signal);
-  const scores:LibraryScore[]=entries.map(entry=>entry.status==='available'?{id:entry.id,title:entry.document.title,status:'available'}:{id:entry.id,title:`不可用曲谱 · ${entry.id.slice(0,11)}`,status:'unavailable',reason:entry.reason});
+  const scores:LibraryScore[]=entries.map(entry=>entry.status==='available'?{id:entry.id,title:entry.document.title,status:'available',format:entry.document.format,source:entry.document.source,importedAt:entry.document.importedAt}:{id:entry.id,title:`不可用曲谱 · ${entry.id.slice(0,11)}`,status:'unavailable',reason:entry.reason});
   publish([...scores]);
   for(let index=0;index<entries.length;index++){
    check(signal);const entry=entries[index];if(entry.status==='unavailable')continue;

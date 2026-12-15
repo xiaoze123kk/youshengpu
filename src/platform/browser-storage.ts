@@ -1,7 +1,7 @@
-import type {AtomicStorageGateway} from '../core/contracts';
+import type {LibraryStorageGateway} from '../core/contracts';
 
 /** SQLite runs off the UI thread, without an ephemeral fallback. */
-export function createBrowserStorageGateway():AtomicStorageGateway {
+export function createBrowserStorageGateway():LibraryStorageGateway {
  let worker:Worker|undefined,sequence=0,ready:Promise<void>;
  const pending=new Map<number,{resolve(value:unknown):void;reject(error:Error):void}>();
  async function call<T>(method:string,args:unknown[]):Promise<T>{
@@ -25,5 +25,8 @@ export function createBrowserStorageGateway():AtomicStorageGateway {
   listDirectories:path=>call('listDirectories',[path]),readBytes:path=>call('readBytes',[path]),
   writeBytes:(path,bytes)=>call('writeBytes',[path,bytes]),createDirectory:path=>call('createDirectory',[path]),
   commitDirectory:(staging,final)=>call('commitDirectory',[staging,final]),removeDirectory:path=>call('removeDirectory',[path]),
+  readLibraryState:async()=>{try{return await call<Uint8Array>('readBytes',['library-state/state.json']);}catch{return null;}},
+  writeLibraryState:async bytes=>{try{await call('createDirectory',['library-state']);}catch{}await call('writeBytes',['library-state/state.json',bytes]);},
+  removeScore:id=>call('removeDirectory',[`scores/${id}`]),
  };
 }

@@ -103,3 +103,8 @@ export interface AtomicStorageGateway {
   commitDirectory(stagingPath: string, finalPath: string): Promise<void>;
   removeDirectory(path: string): Promise<void>;
 }
+export interface LibraryStorageGateway extends AtomicStorageGateway {
+  readLibraryState(): Promise<Uint8Array|null>;
+  writeLibraryState(bytes: Uint8Array): Promise<void>;
+  removeScore(id:string): Promise<void>;
+}

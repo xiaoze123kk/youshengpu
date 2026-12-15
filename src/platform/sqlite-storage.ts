@@ -15,4 +15,6 @@ export class SqliteStorage {
   }catch(error){this.query('ROLLBACK');throw error;}
  }
  removeDirectory(path:string){this.query("DELETE FROM entries WHERE path=? OR substr(path,1,length(?) + 1)=? || '/'",[path,path,path]);}
+ readLibraryState():Uint8Array|null{try{return this.readBytes('library-state/state.json');}catch{return null;}}
+ writeLibraryState(bytes:Uint8Array){try{this.createDirectory('library-state');}catch{}this.writeBytes('library-state/state.json',bytes);}
 }

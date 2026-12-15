@@ -23,7 +23,7 @@ self.onmessage=({data})=>{
   try{
    const database=await ready;
    const result=await database.run(store=>{
-   const methods={listDirectories:(path:string)=>store.listDirectories(path),readBytes:(path:string)=>store.readBytes(path),writeBytes:(path:string,bytes:Uint8Array)=>store.writeBytes(path,bytes),createDirectory:(path:string)=>store.createDirectory(path),commitDirectory:(from:string,to:string)=>store.commitDirectory(from,to),removeDirectory:(path:string)=>store.removeDirectory(path)};
+   const methods={listDirectories:(path:string)=>store.listDirectories(path),readBytes:(path:string)=>store.readBytes(path),writeBytes:(path:string,bytes:Uint8Array)=>store.writeBytes(path,bytes),createDirectory:(path:string)=>store.createDirectory(path),commitDirectory:(from:string,to:string)=>store.commitDirectory(from,to),removeDirectory:(path:string)=>store.removeDirectory(path),readLibraryState:()=>store.readLibraryState(),writeLibraryState:(bytes:Uint8Array)=>store.writeLibraryState(bytes),removeScore:(id:string)=>store.removeDirectory(`scores/${id}`)};
    const method=methods[data.method as keyof typeof methods];
    if(!method)throw new Error('不支持的存储操作');
    return (method as (...args:unknown[])=>unknown)(...data.args);

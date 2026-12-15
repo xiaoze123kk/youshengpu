@@ -73,6 +73,13 @@ export class ScoreRepository {
   async markUnavailable(id:string,message:string):Promise<void>{
     await this.initialized();return this.exclusive(()=>this.markBad(id,message));
   }
+  async remove(id:string):Promise<void>{
+    await this.initialized();return this.exclusive(async()=>{
+      const remove=(this.storage as AtomicStorageGateway&{removeScore?: (id:string)=>Promise<void>}).removeScore;
+      if(!remove)throw new Error('当前平台不支持删除曲谱');
+      await remove.call(this.storage,id);
+    });
+  }
   private async markBad(id:string,message:string){
     if(!recordId.test(id))return;
     try{await this.storage.writeBytes(`scores/${id}/bad.json`,encoder.encode(JSON.stringify({schemaVersion:1,reason:message})));}
