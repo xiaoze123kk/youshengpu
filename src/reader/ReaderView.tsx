@@ -9,11 +9,13 @@ import {playbackCursorX} from './playback-cursor';
 import {buildRowVisits,advanceRoute,type ScrollVisit,type ScrollRoutePosition} from './scroll-route';
 import {startRouteScroll} from './route-scroll';
 import './reader.css';
+import {ReaderViewportSize} from './viewport-size';
 
 export interface RouteReadingState {performanceIndex:number;progress:number|null;finished:boolean;}
 export interface ReaderViewHandle {turn(direction:-1|1):void;returnToPosition():void;retryLayout():void;resetRoute(performanceIndex:number):void;preserveReadingAnchor():void;}
 export interface ReaderPageInfo {pageCount:number;visiblePages:number[];columns:1|2;canPrevious:boolean;canNext:boolean;preparing:boolean;notice:string|null;}
 export interface ReaderViewProps {
+ layoutContext?:string;
  routeEnabled?:boolean;routeAudible?:boolean;routeRunning?:boolean;routeSpeed?:number;onRouteState?(state:RouteReadingState):void;onRouteError?(message:string):void;
  performanceOrder?:readonly PerformanceStep[];followPlaying?:boolean;
  sessionId:string;snapshot:LayoutSnapshot|null;position:MusicPosition|null;followMode:FollowMode;mode:ReaderMode;scale:number;scaleAdjusting?:boolean;preparing:boolean;layoutError?:string|null;continuous?:boolean;autoScroll?:boolean;autoScrollSpeed?:number;onAutoScrollStop?():void;lineFollow?:boolean;onInteractionStart?():void;layoutGeneration?:number;
@@ -46,10 +48,10 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   publishRoute(routePosition.current,true);
  }
  const previousLine=useRef<LinePosition|null>(null),cancelLine=useRef<()=>void>(()=>{});
- const [size,setSize]=useState({width:0,height:0}),[desired,setDesired]=useState<ReaderLayoutRequest|null>(null),[committed,setCommitted]=useState<Committed|null>(null),[first,setFirst]=useState(0);
+ const [size,setSize]=useState({width:0,height:0}),[layoutSize,setLayoutSize]=useState({width:0,height:0}),[desired,setDesired]=useState<ReaderLayoutRequest|null>(null),[committed,setCommitted]=useState<Committed|null>(null),[first,setFirst]=useState(0);
  // Keep score zoom independent of engine reflow and row justification.
  const layoutScale=1;
- const dimensions=useMemo(()=>measureReaderLayout(size.width,size.height,props.mode,layoutScale),[size.width,size.height,props.mode,layoutScale]);
+ const dimensions=useMemo(()=>measureReaderLayout(layoutSize.width,layoutSize.height,props.mode,layoutScale),[layoutSize.width,layoutSize.height,props.mode,layoutScale]);
  function issueLayout(format:ReaderDimensions,force=false){
   const current=callbacks.current;if(!current.sessionId)return;
   const key=JSON.stringify([current.sessionId,format.width,format.height,current.mode,layoutScale,current.layoutGeneration??0,Boolean(current.routeEnabled)]);if(!force&&key===requestKey.current)return;
@@ -58,12 +60,19 @@ export const ReaderView=forwardRef<ReaderViewHandle,ReaderViewProps>(function Re
   requests.current.set(request.revision,{...format,scale:layoutScale});requested.current=request;setDesired(request);current.onLayoutRequest(request);
  }
  useLayoutEffect(()=>{
-  const node=viewport.current!;
-  const update=(width:number,height:number)=>setSize(previous=>previous.width===width&&previous.height===height?previous:{width,height});
+  const node=viewport.current!,sizing=new ReaderViewportSize();let dpr=window.devicePixelRatio;
+  const update=(width:number,height:number)=>{
+   if(width<=0||height<=0)return;
+   const nextDpr=window.devicePixelRatio;
+   if(nextDpr!==dpr){dpr=nextDpr;callbacks.current.onInteractionStart?.();}
+   setSize(previous=>previous.width===width&&previous.height===height?previous:{width,height});
+   const next=sizing.measure({width,height},{width:window.innerWidth,height:window.innerHeight,dpr:nextDpr});
+   if(next)setLayoutSize(previous=>previous.width===next.width&&previous.height===next.height?previous:next);
+  };
   const measure=()=>{const bounds=node.getBoundingClientRect();update(bounds.width,bounds.height);};
   if(typeof ResizeObserver!=='undefined'){const observer=new ResizeObserver(entries=>{const rect=entries[0]?.contentRect;if(rect)update(rect.width,rect.height);});observer.observe(node);return()=>observer.disconnect();}
   measure();window.addEventListener('resize',measure);return()=>window.removeEventListener('resize',measure);
- },[]);
+ },[props.sessionId,props.layoutContext]);
  useLayoutEffect(()=>{
   if(!props.sessionId){requested.current=null;requestKey.current='';requests.current.clear();accepted.current=null;anchor.current=null;reflowAnchor.current=null;setCommitted(null);setDesired(null);setFirst(0);return;}
   if(!dimensions||props.scaleAdjusting)return;

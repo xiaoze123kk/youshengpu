@@ -45,6 +45,8 @@ npm run build
 
 开发服务运行且本机私有曲谱已准备时，可执行 `node scripts/verify-web-reader.mjs`。该脚本使用独立无界面 Chromium，通过 `chrome.tabs.setZoom` 连续检查桌面和窄窗的 80%、100%、125%、150%、200% 真实浏览器缩放，核对实际视口与 DPR、完整小节、滚动区、按钮和播放栏。它不连接用户浏览器，结果写入 `artifacts/reader-real-zoom.json`。
 
+浏览器缩放保留打开中的谱面分行、分页和单双页结果：缩小会留下空白，放大后可在阅读区滚动查看完整谱行，不因浏览器改变 CSS 视口而重新铺满。真正改变窗口尺寸、开关侧栏及全屏布局时继续适配。浏览器缩放会暂停跟谱与自动滚动、取消准备倒数，有声播放保持原状态。`node scripts/verify-reader-browser-zoom.mjs` 专门验证这一区别，使用独立后台 Chromium 的真实标签页缩放，证据输出至 `artifacts/reader-browser-zoom/`。
+
 和弦图采用有谱么参考图的紧凑细灰网格、黑点与红色正体名称。右侧“谱面大小”可直接输入百分比（回车或失焦应用，Escape 撤销），也可拖动滑块或使用滚轮，每次调节 1%，范围 75%—200%；键盘方向键、Home 和 End 也可使用。输入超出范围时限定在边界，空值恢复当前比例，小数按整数百分比取整。缩放保留原分行，缩小时保留空白、放大后可滚动查看，调节期间不显示“正在重新排版”。画面移动与阅读方式使用下拉菜单，优先向下展开，空间不足时调整方向保证选项可达。播放会话与音乐位置保留，Ctrl＋滚轮仍由浏览器处理。
 
 可运行 `npx playwright test tests/e2e/chord-diagrams.spec.ts tests/e2e/score-scale-control.spec.ts` 验证和弦样式、拖动实时反馈、滚轮与键盘、播放连续性；`node scripts/verify-chord-diagrams.mjs` 使用独立无界面浏览器验证本机 27 首有谱么样本、1440 / 960 / 600px 基准窗口的五档真实浏览器缩放，以及独立的应用谱面缩放。结果写入 `artifacts/chord-style/`。

@@ -20,6 +20,33 @@ function setup(continuous=false){
  const view=render(React.createElement(ReaderView,props));return {...view,props,ref,onLayoutRequest,onHit,onManualNavigation,onPageInfo};
 }
 describe('真实谱页React承载',()=>{
+ it('浏览器缩放保留分行与分页，真正改变窗口尺寸后恢复适配',()=>{
+  vi.stubGlobal('devicePixelRatio',1);vi.stubGlobal('innerWidth',1200);vi.stubGlobal('innerHeight',900);
+  const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request);
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot}));
+  const count=test.onLayoutRequest.mock.calls.length;
+  for(const zoom of [.8,1.25,1.5,2,1]){
+   vi.stubGlobal('devicePixelRatio',zoom);vi.stubGlobal('innerWidth',1200/zoom);vi.stubGlobal('innerHeight',900/zoom);
+   act(()=>resize(1200/zoom-200,900/zoom-100));
+   expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);
+  }
+  vi.stubGlobal('innerWidth',1000);act(()=>resize(800,232));
+  expect(test.onLayoutRequest).toHaveBeenCalledTimes(count+1);
+  expect(test.onLayoutRequest.mock.calls.at(-1)![0].width).not.toBe(request.width);
+ });
+ it('浏览器缩放暂停阅读运动，侧栏布局变化后重新适配当前可用宽度',()=>{
+  vi.stubGlobal('devicePixelRatio',1);vi.stubGlobal('innerWidth',1200);vi.stubGlobal('innerHeight',900);
+  const test=setup(true),snapshot=layout(test.onLayoutRequest.mock.calls.at(-1)![0]),onInteractionStart=vi.fn();
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,onInteractionStart,layoutContext:'panel'}));
+  const count=test.onLayoutRequest.mock.calls.length;
+  vi.stubGlobal('devicePixelRatio',.8);vi.stubGlobal('innerWidth',1500);vi.stubGlobal('innerHeight',1125);
+  act(()=>resize(1300,900));act(()=>resize(1290,890));
+  expect(test.onLayoutRequest).toHaveBeenCalledTimes(count);expect(onInteractionStart).toHaveBeenCalledOnce();
+  test.rerender(React.createElement(ReaderView,{...test.props,snapshot,onInteractionStart,layoutContext:'no-panel'}));
+  act(()=>resize(1400,900));expect(test.onLayoutRequest.mock.calls.at(-1)![0].width).toBe(674);
+  const latest=test.onLayoutRequest.mock.calls.length;
+  act(()=>resize(0,0));expect(test.onLayoutRequest).toHaveBeenCalledTimes(latest);
+ });
  it.each([30,900])('专注布局重排按可见节拍恢复纵横阅读锚点，不把程序恢复当作手动操作（拍高%i）',(beatHeight)=>{
   const test=setup(true),request=test.onLayoutRequest.mock.calls.at(-1)![0],snapshot=layout(request),region=test.getByRole('region');
   let top=300,left=300;

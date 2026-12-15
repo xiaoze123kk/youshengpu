@@ -1,13 +1,16 @@
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 process.env.PLAYWRIGHT_BROWSERS_PATH=path.resolve('.cache/ms-playwright');
+process.env.TEMP=process.env.TMP=path.resolve('.cache/test-temp');
+await mkdir(process.env.TEMP,{recursive:true});
 const {chromium}=await import('playwright');
 const output=path.resolve('artifacts/fullscreen-reader'),extension=path.join(output,'zoom-extension');
 await mkdir(extension,{recursive:true});
 await writeFile(path.join(extension,'manifest.json'),JSON.stringify({manifest_version:3,name:'全屏阅读缩放验证',version:'1.0',permissions:['tabs'],background:{service_worker:'worker.js'}}));
 await writeFile(path.join(extension,'worker.js'),'chrome.runtime.onInstalled.addListener(()=>{});');
-const context=await chromium.launchPersistentContext(path.resolve('.cache/fullscreen-zoom-profile'),{
+const profile=await mkdtemp(path.resolve('.cache/fullscreen-zoom-profile-'));
+const context=await chromium.launchPersistentContext(profile,{
  headless:true,channel:'chromium',viewport:{width:1440,height:900},ignoreDefaultArgs:['--disable-extensions'],
  args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'--mute-audio'],
 });
