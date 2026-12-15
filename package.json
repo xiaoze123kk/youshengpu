@@ -9,6 +9,8 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
+    "prepackage:web": "npm run typecheck && npm run build",
+    "package:web": "node scripts/package-web.mjs",
     "test": "npm run test:legacy && npm run test:unit",
     "test:legacy": "node --test --experimental-test-coverage tests/*.test.js",
     "test:unit": "vitest run",

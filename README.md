@@ -52,6 +52,10 @@
 
 ### 1. 在本机打开
 
+不想安装开发环境时，可前往 [下载 Web 本机资源包](https://github.com/xiaoze123kk/youshengpu/releases/tag/web-v0.1.0)，选择 `youshengpu-web-0.1.0-win-x64.zip`。完整解压后双击 **启动有声谱.cmd**，浏览器会自动打开 `http://127.0.0.1:5273/`。保持启动窗口运行，停止时关闭窗口或按 `Ctrl+C`。资源包面向 Windows 10/11 x64，在浏览器中运行，内含 Node.js 与来源导入组件，无需另装 Node.js 或 npm；它不是原生客户端安装包。
+
+曲库属于浏览器和访问地址，请始终使用同一浏览器配置与上述固定地址。源码开发地址 `5173` 与资源包地址 `5273` 的曲库相互独立，需要通过导出原文件、再导入的方式迁移。
+
 当前可通过源码在本机启动，需要先安装 Node.js 与 npm。在项目目录执行：
 
 ```bash
@@ -115,7 +119,10 @@ npm run test:coverage  # 覆盖率报告
 npm run test:e2e       # Web 端到端测试
 npm run build          # 构建 Web 版本
 npm run preview        # 本机预览构建结果，含曲谱来源服务
+npm run package:web    # 构建含运行环境的本机 Web ZIP（Windows x64）
 ```
+
+Web 本机资源包输出到 `artifacts/web-package/`，包括 ZIP 和 SHA-256 校验文件。打包需要项目缓存中已有锁定版本的 Chromium，脚本只复制构建产物、运行依赖和浏览器二进制，不复制来源登录资料。`node scripts/verify-web-package.mjs` 会从 ZIP 解压至独立目录，验证内置运行环境、固定地址、导入、播放进度、导出及重启恢复，全程不打开前台浏览器。
 
 部署需要 HTTPS（本地 localhost 除外），并设置响应头：
 
