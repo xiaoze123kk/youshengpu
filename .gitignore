@@ -32,3 +32,10 @@ src-tauri/gen/schemas/
 /有声谱-架构建议.md
 /有声谱-简版PRD.md
 /有声谱-前端风格参考.md
+
+# Internal project instructions and planning documents (keep out of the public repository).
+/AGENTS.md
+/B0-B4实施记录.md
+/原型说明.md
+/开发与验证.md
+/有声谱-功能与界面优化需求清单.md
