@@ -4,7 +4,6 @@ export function startReaderAutoScroll(viewport:HTMLElement,speed:()=>number,onSt
  const doc=viewport.ownerDocument;
  function dispose(){
   stopped=true;cancelAnimationFrame(frame);
-  for(const event of ['wheel','touchstart','pointerdown'])viewport.removeEventListener(event,stop);
   viewport.removeEventListener('keydown',onKey);doc.removeEventListener('visibilitychange',onVisibility);
  }
  function stop(){if(stopped)return;dispose();onStop();}
@@ -19,7 +18,6 @@ export function startReaderAutoScroll(viewport:HTMLElement,speed:()=>number,onSt
   if(target>=bottom){stop();return;}
   frame=requestAnimationFrame(tick);
  }
- for(const event of ['wheel','touchstart','pointerdown'])viewport.addEventListener(event,stop,{passive:true});
  viewport.addEventListener('keydown',onKey);doc.addEventListener('visibilitychange',onVisibility);
  if(doc.hidden)stop();else frame=requestAnimationFrame(tick);
  return dispose;
